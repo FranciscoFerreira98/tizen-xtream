@@ -15,7 +15,7 @@
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '2.0.0';
+  var VERSION = '2.1.0';
   var LIST_ROWS = 7, CAT_ROWS = 11, GUIDE_ROWS = 6;
   var ZAP_MS = 8000;
   var ATTEMPT_MS = 15000;
@@ -24,7 +24,7 @@
 
   var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27, BACKSPACE: 8,
     CH_UP: 427, CH_DOWN: 428, PAGE_UP: 33, PAGE_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406,
-    PLAYPAUSE: 10252, INFO: 457, DONE: 65376, CANCEL: 65385,
+    PLAYPAUSE: 10252, PLAY: 415, PAUSE: 19, INFO: 457, DONE: 65376, CANCEL: 65385,
     // teclado do PC (para testes): r g y b i h
     R: 82, G: 71, Y: 89, B: 66, I: 73, H: 72 };
 
@@ -46,7 +46,9 @@
     clear: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
     user: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
     tv: 'M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z',
-    check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'
+    check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+    play: 'M8 5v14l11-7z',
+    list: 'M3 14h4v-4H3v4zm0 5h4v-4H3v4zM3 9h4V5H3v4zm5 5h13v-4H8v4zm0 5h13v-4H8v4zM8 5v4h13V5H8z'
   };
   function icon(n) { return '<svg viewBox="0 0 24 24"><path d="' + ICONS[n] + '"/></svg>'; }
 
@@ -95,7 +97,7 @@
   }
 
   // teclas de ajuda: [['ok','Ver'], ['lr','Canais'], ['blue','Favorito']]
-  var KEYCAP = { ok: 'OK', lr: '◀ ▶', ud: '▲ ▼', up: '▲', down: '▼', left: '◀', right: '▶', back: '↩', ch: 'CH ±', num: '0–9' };
+  var KEYCAP = { ok: 'OK', lr: '◀ ▶', ud: '▲ ▼', up: '▲', down: '▼', left: '◀', right: '▶', back: '↩', ch: 'CH ±', num: '0–9', hold: 'Manter OK', play: '▶‖' };
   function hints(list) {
     return list.map(function (h) {
       var k = h[0], cap = /^(red|green|yellow|blue)$/.test(k) ? '<span class="key dot ' + k + '"></span>' : '<span class="key">' + KEYCAP[k] + '</span>';
@@ -105,7 +107,7 @@
 
   function registerKeys() {
     var keys = ['ChannelUp', 'ChannelDown', 'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow',
-      'ColorF3Blue', 'MediaPlayPause', 'Info', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+      'ColorF3Blue', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'Info', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
     keys.forEach(function (k) { try { tizen.tvinputdevice.registerKey(k); } catch (e) {} });
   }
 
@@ -384,12 +386,24 @@
   }
 
   // ---------- barra de informação / zapping ----------
-  var zapSel = 0;
+  var zapSel = 0, zapFocus = 'strip', zapAct = 0;
+  // ações da barra de informação (▼): tudo o que antes dependia de teclas coloridas
+  function zapActions() {
+    var ch = playList[zapSel], a = [];
+    a.push({ icon: 'heart', label: isFav(ch) ? 'Nos favoritos' : 'Favorito', on: isFav(ch), run: function () { toggleFav(ch); renderZap(); } });
+    if (prev) a.push({ icon: 'history', label: 'Canal anterior', run: prevChannel });
+    a.push({ icon: 'guide', label: 'Guia TV', run: function () { openGuideAt(ch); } });
+    a.push({ icon: 'list', label: 'Lista de canais', run: openList });
+    a.push({ icon: 'search', label: 'Pesquisar', run: function () { openHome('search'); } });
+    a.push({ icon: 'home', label: 'Menu', run: function () { openHome('home'); } });
+    return a;
+  }
   function showZap(d) {
     if (!cur) return;
     if (mode !== 'zap') {
       closeOverlays();
       zapSel = Math.max(0, indexOfId(playList, cur._id));
+      zapFocus = 'strip';
     }
     mode = 'zap';
     if (d && playList.length) zapSel = (zapSel + d + playList.length) % playList.length;
@@ -438,8 +452,16 @@
       html += cardHTML(playList[i], k === 0, { size: 'xs', sub: false });
     }
     $('zRow').innerHTML = html;
-    $('zHints').innerHTML = hints([['lr', 'Mudar canal'], ['ok', isCur ? (lastError ? 'Tentar outra vez' : 'Fechar') : 'Ver canal'],
-      ['up', 'Guia TV'], ['down', 'Lista'], ['green', 'Menu'], ['blue', isFav(ch) ? 'Tirar dos favoritos' : 'Favorito']]);
+    var acts = zapActions();
+    zapAct = clamp(zapAct, 0, acts.length - 1);
+    $('zap').className = zapFocus === 'act' ? 'f-act' : '';
+    $('zActs').innerHTML = acts.map(function (a, i) {
+      return '<div class="z-act' + (a.on ? ' on' : '') + (zapFocus === 'act' && i === zapAct ? ' sel' : '') + '">' + icon(a.icon) + '<span>' + esc(a.label) + '</span></div>';
+    }).join('');
+    $('zHints').innerHTML = zapFocus === 'act'
+      ? hints([['lr', 'Escolher'], ['ok', 'Confirmar'], ['up', 'Voltar aos canais'], ['back', 'Voltar']])
+      : hints([['lr', 'Mudar canal'], ['ok', isCur ? (lastError ? 'Tentar outra vez' : 'Fechar') : 'Ver canal'],
+        ['hold', 'Opções'], ['down', 'Mais ações'], ['up', 'Guia TV'], ['back', 'Fechar']]);
     updateClock();
     loadEpgFor(items, function () { if (mode === 'zap') renderZap(); });
   }
@@ -487,11 +509,11 @@
         (cur && cur._id === s._id ? '<span class="onair">A ver</span>' : '') + '</li>';
     });
     if (!L.items.length) html = '<li class="l-empty">' + (c.category_id === '__fav'
-      ? 'Ainda não tens favoritos.<br>Num canal, carrega no botão azul para o juntar aqui.' : 'Esta temática não tem canais.') + '</li>';
+      ? 'Ainda não tens favoritos.<br>Num canal, mantém o OK carregado e escolhe “Adicionar aos favoritos”.' : 'Esta temática não tem canais.') + '</li>';
     $('lChans').innerHTML = html;
     $('lHints').innerHTML = L.focus === 'cats'
       ? hints([['ud', 'Temática'], ['right', 'Canais'], ['back', 'Fechar']])
-      : hints([['ud', 'Canal'], ['left', 'Temáticas'], ['ok', 'Ver'], ['ch', 'Página'], ['blue', 'Favorito'], ['back', 'Fechar']]);
+      : hints([['ud', 'Canal'], ['left', 'Temáticas'], ['ok', 'Ver'], ['hold', 'Favorito e opções'], ['ch', 'Página'], ['back', 'Fechar']]);
     loadEpgFor(vis, function () { if (mode === 'list') renderList(); });
   }
 
@@ -538,7 +560,8 @@
     { id: 'guide', icon: 'guide', label: 'Guia TV' },
     { id: 'explore', icon: 'apps', label: 'Explorar' },
     { id: 'fav', icon: 'heart', label: 'Favoritos' },
-    { id: 'settings', icon: 'gear', label: 'Definições' }
+    { id: 'settings', icon: 'gear', label: 'Definições' },
+    { id: 'exit', icon: 'logout', label: 'Sair' }
   ];
   var home = { tab: 'home', focus: 'nav', navSel: 1, rows: [], rowSel: 0, setSel: 0, query: '', kr: 0, ki: 0, mem: {} };
   var G = { list: [], sel: 0, pi: 0, t: 0, cat: 0 };   // estado do guia
@@ -606,7 +629,8 @@
       var q = fold(home.query).trim();
       if (q) {
         var res = allStreams.filter(function (s) { return s._f.indexOf(q) >= 0 || String(s._n) === q; });
-        res.sort(function (a, b) { return (a._f.indexOf(q) === 0 ? 0 : 1) - (b._f.indexOf(q) === 0 ? 0 : 1); });
+        var rank = function (c) { return String(c._n) === q ? 0 : (c._f.indexOf(q) === 0 ? 1 : 2); };
+        res.sort(function (a, b) { return rank(a) - rank(b); });
         r = gridRows(res.length + ' resultado' + (res.length === 1 ? '' : 's'), res.slice(0, 120), 3);
       } else {
         var rc = recents.map(function (id) { return byId[id]; }).filter(Boolean).slice(0, 9);
@@ -618,7 +642,7 @@
 
   function renderNav() {
     $('railItems').innerHTML = NAV.map(function (n, i) {
-      var cls = 'ni' + (n.id === home.tab ? ' on' : '') + (home.focus === 'nav' && i === home.navSel ? ' foc' : '');
+      var cls = 'ni' + (n.id === 'exit' ? ' exit' : '') + (n.id === home.tab ? ' on' : '') + (home.focus === 'nav' && i === home.navSel ? ' foc' : '');
       return '<div class="' + cls + '">' + icon(n.icon) + '<span class="lb">' + esc(n.label) + '</span></div>';
     }).join('');
   }
@@ -647,7 +671,7 @@
 
     var em = '';
     if (tab === 'fav' && !home.rows.length) em = emptyHTML('heart', 'Ainda sem favoritos',
-      'Num canal, na barra de informação ou na lista, carrega no <span class="key dot blue"></span> botão azul para o guardar aqui.');
+      'Em qualquer canal, mantém o <span class="key">OK</span> carregado e escolhe “Adicionar aos favoritos”. Também podes usar <span class="key">▼</span> na barra de informação.');
     if (tab === 'search' && !home.rows.length && home.query) em = emptyHTML('search', 'Sem resultados',
       'Nenhum canal com “' + esc(home.query) + '”. Experimenta outro nome ou o número do canal.');
     $('empty').innerHTML = em; show('empty', !!em);
@@ -815,7 +839,7 @@
     $('guide').innerHTML = '<div class="g-info">' + info + '</div><div class="g-grid"><div class="g-times">' + times + '</div>' +
       rowsHtml + '<div class="g-nowline" style="left:' + nowX.toFixed(0) + 'px;top:50px"></div></div>' +
       '<div class="hints" style="position:absolute;bottom:' + 54 + 'px;left:0">' +
-      hints([['ud', 'Canal'], ['lr', 'Programa'], ['ok', 'Ver canal'], ['ch', 'Página'], ['back', 'Menu']]) + '</div>';
+      hints([['ud', 'Canal'], ['lr', 'Programa'], ['ok', 'Ver canal'], ['hold', 'Opções'], ['ch', 'Página'], ['back', 'Menu']]) + '</div>';
     loadEpgFor(vis, function () { if (mode === 'home' && home.tab === 'guide') renderHome(); });
   }
 
@@ -907,7 +931,13 @@
     if (f === 'nav') {
       if (k === K.UP || k === K.DOWN) {
         var ni = clamp(home.navSel + (k === K.UP ? -1 : 1), 0, NAV.length - 1);
-        if (ni !== home.navSel) setTab(NAV[ni].id, false);
+        if (ni !== home.navSel) {
+          if (NAV[ni].id === 'exit') { home.navSel = ni; renderNav(); }
+          else setTab(NAV[ni].id, false);
+        }
+      } else if (NAV[home.navSel].id === 'exit') {
+        if (k === K.ENTER || k === K.RIGHT) confirmExit();
+        else if (isBack(k)) closeOverlays();
       } else if (k === K.RIGHT || k === K.ENTER) {
         home.focus = contentFocus(home.tab);
         if (home.focus === 'rows' && home.tab === 'home') home.rowSel = 0;
@@ -1165,28 +1195,110 @@
     try { tizen.application.getCurrentApplication().exit(); } catch (x) { history.back(); }
   }
 
+  // ---------- folha de opções (manter OK) e confirmações ----------
+  // O Smart Remote não tem teclas coloridas: favoritos e outras ações vivem aqui.
+  var sheet = null;   // { title, sub, items: [{ label, icon, run }], sel }
+  function openSheet(title, sub, items) {
+    sheet = { title: title, sub: sub, items: items, sel: 0 };
+    show('sheet', true);
+    renderSheet();
+  }
+  function closeSheet() { sheet = null; show('sheet', false); }
+  function renderSheet() {
+    $('sheet').innerHTML = '<div class="sh-box"><div class="sh-t">' + esc(sheet.title) + '</div>' +
+      (sheet.sub ? '<div class="sh-s">' + esc(sheet.sub) + '</div>' : '') +
+      '<ul>' + sheet.items.map(function (it, i) {
+        return '<li class="sh-i' + (i === sheet.sel ? ' sel' : '') + '">' + icon(it.icon) + '<span>' + esc(it.label) + '</span></li>';
+      }).join('') + '</ul><div class="hints">' + hints([['ud', 'Escolher'], ['ok', 'Confirmar'], ['back', 'Cancelar']]) + '</div></div>';
+  }
+  function sheetKey(k) {
+    if (k === K.UP) sheet.sel = Math.max(0, sheet.sel - 1);
+    else if (k === K.DOWN) sheet.sel = Math.min(sheet.items.length - 1, sheet.sel + 1);
+    else if (k === K.ENTER) { var it = sheet.items[sheet.sel]; closeSheet(); if (it.run) it.run(); return; }
+    else if (isBack(k)) { closeSheet(); return; }
+    else return;
+    renderSheet();
+  }
+  function rerender() {
+    if (mode === 'zap') { armZapTimer(); renderZap(); }
+    else if (mode === 'list') renderList();
+    else if (mode === 'home') {
+      if (home.tab === 'fav') { home.rows = buildRows('fav'); home.rowSel = clamp(home.rowSel, 0, Math.max(0, home.rows.length - 1));
+        if (!home.rows.length) home.focus = 'nav'; else home.rows[home.rowSel].sel = clamp(home.rows[home.rowSel].sel, 0, home.rows[home.rowSel].items.length - 1); }
+      renderHome();
+    }
+  }
+  function channelOptions(ch) {
+    if (!ch) return;
+    var playing = cur && cur._id === ch._id;
+    var items = [];
+    if (!playing) items.push({ label: 'Ver agora', icon: 'play', run: function () { watch(ch); } });
+    items.push({ label: isFav(ch) ? 'Remover dos favoritos' : 'Adicionar aos favoritos', icon: 'heart',
+      run: function () {
+        toggleFav(ch);
+        if (mode === 'list' && categories[L.cat].category_id === '__fav') { L.items = itemsOf(L.cat); L.sel = clamp(L.sel, 0, Math.max(0, L.items.length - 1)); }
+        rerender();
+      } });
+    if (!(mode === 'home' && home.tab === 'guide')) items.push({ label: 'Ver no Guia TV', icon: 'guide', run: function () { openGuideAt(ch); } });
+    if (playing && prev) items.push({ label: 'Voltar a ' + prev.ch._name, icon: 'history', run: prevChannel });
+    items.push({ label: 'Cancelar', icon: 'clear' });
+    var nn = nowNext(ch), now = nn && nn.now;
+    openSheet(ch._n + ' · ' + ch._name, now ? 'Agora: ' + now.title : catName(ch), items);
+  }
+  // abre o canal a partir de qualquer ecrã, mantendo a temática se fizer sentido
+  function watch(ch) {
+    var ci = mode === 'list' ? L.cat : (mode === 'home' && home.tab === 'guide' ? G.cat : (indexOfId(playList, ch._id) >= 0 ? playCat : 0));
+    closeOverlays();
+    if (!cur || cur._id !== ch._id) playChannel(ch, ci);
+    showZap();
+  }
+  function openGuideAt(ch) {
+    openHome('guide');
+    var i = indexOfId(G.list, ch._id);
+    if (i < 0) { G.list = allStreams; G.cat = 0; i = indexOfId(G.list, ch._id); }
+    G.sel = Math.max(0, i); G.pi = -1;
+    renderHome();
+  }
+  function confirmExit() {
+    openSheet('Sair do Xtream Player?', 'O último canal fica guardado para a próxima vez.', [
+      { label: 'Continuar a ver', icon: 'play', run: function () { if (mode === 'home') renderHome(); } },
+      { label: 'Sair', icon: 'logout', run: exitApp }
+    ]);
+  }
+
+  // canal com foco no ecrã atual (alvo do "manter OK")
+  function focusedChannel() {
+    if (mode === 'full') return cur;
+    if (mode === 'zap') return zapFocus === 'strip' ? playList[zapSel] : null;
+    if (mode === 'list') return L.focus === 'chans' ? L.items[L.sel] : null;
+    if (mode === 'home') {
+      if (home.focus === 'rows') { var R = home.rows[home.rowSel]; return R && R.items[R.sel]; }
+      if (home.focus === 'guide') return G.list[G.sel];
+    }
+    return null;
+  }
+
   // ---------- input ----------
-  document.addEventListener('keydown', function (e) {
-    var k = e.keyCode;
+  function handleKey(k) {
+    if (sheet) { sheetKey(k); return true; }
 
-    if (mode === 'login') { loginKey(e); return; }
-    if (!visible('main') || visible('splash')) { e.preventDefault(); return; }
-
-    // números: na pesquisa escrevem, no resto vão ao canal
+    // números (comandos com teclado numérico ou o teclado virtual "123"): na pesquisa escrevem, no resto vão ao canal
     if (k >= 48 && k <= 57) {
       if (mode === 'home' && home.tab === 'search' && home.focus !== 'nav') { typeQuery(String(k - 48)); home.focus = 'kb'; renderHome(); }
       else numberKey(String(k - 48));
-      e.preventDefault(); return;
+      return true;
     }
-    if (numBuf && k === K.ENTER) { commitNumber(); e.preventDefault(); return; }
+    if (numBuf && k === K.ENTER) { commitNumber(); return true; }
 
-    // teclas coloridas (globais)
-    if (k === K.GREEN || k === K.G || k === K.H) { if (mode === 'home') closeOverlays(); else openHome('home'); e.preventDefault(); return; }
-    if (k === K.YELLOW || k === K.Y) { openHome('explore'); e.preventDefault(); return; }
-    if (k === K.RED || k === K.R) { openHome('search'); e.preventDefault(); return; }
+    // atalhos opcionais (comandos com teclas coloridas); tudo também é acessível só com setas + OK + Back
+    if (k === K.GREEN || k === K.G || k === K.H) { if (mode === 'home') closeOverlays(); else openHome('home'); return true; }
+    if (k === K.YELLOW || k === K.Y) { openHome('explore'); return true; }
+    if (k === K.RED || k === K.R) { openHome('search'); return true; }
+    if (k === K.BLUE || k === K.B) { var fc = focusedChannel(); if (fc) { toggleFav(fc); rerender(); } return true; }
+    if (k === K.PLAYPAUSE || k === K.PLAY || k === K.PAUSE) { if (prev) prevChannel(); else toast('Ainda não há canal anterior', 0, 'history'); return true; }
 
-    if (mode === 'home') { homeKey(k); e.preventDefault(); return; }
-    if (mode === 'list') { if (listKey(k) !== false) e.preventDefault(); return; }
+    if (mode === 'home') { homeKey(k); return true; }
+    if (mode === 'list') return listKey(k) !== false;
 
     if (mode === 'full') {
       switch (k) {
@@ -1197,12 +1309,29 @@
         case K.DOWN: openList(); break;
         case K.CH_UP: case K.PAGE_UP: zap(1); break;
         case K.CH_DOWN: case K.PAGE_DOWN: zap(-1); break;
-        case K.BLUE: case K.B: toggleFav(cur); break;
-        case K.BACK: case K.ESC: case K.BACKSPACE: prevChannel(); break;
-        default: return;
+        case K.BACK: case K.ESC: case K.BACKSPACE: openHome('home'); break;
+        default: return false;
       }
-    } else if (mode === 'zap') {
+      return true;
+    }
+    if (mode === 'zap') {
       armZapTimer();
+      if (zapFocus === 'act') {
+        var acts = zapActions();
+        switch (k) {
+          case K.LEFT: zapAct = Math.max(0, zapAct - 1); break;
+          case K.RIGHT: zapAct = Math.min(acts.length - 1, zapAct + 1); break;
+          case K.UP: zapFocus = 'strip'; break;
+          case K.ENTER: acts[zapAct].run(); return true;
+          case K.CH_UP: case K.PAGE_UP: zap(1); return true;
+          case K.CH_DOWN: case K.PAGE_DOWN: zap(-1); return true;
+          case K.BACK: case K.ESC: case K.BACKSPACE: zapFocus = 'strip'; break;
+          case K.DOWN: break;
+          default: return false;
+        }
+        renderZap();
+        return true;
+      }
       switch (k) {
         case K.LEFT: showZap(-1); break;
         case K.RIGHT: showZap(1); break;
@@ -1213,16 +1342,46 @@
           break;
         }
         case K.UP: openHome('guide'); break;
-        case K.DOWN: openList(); break;
+        case K.DOWN: zapFocus = 'act'; zapAct = 0; renderZap(); break;
         case K.CH_UP: case K.PAGE_UP: zap(1); break;
         case K.CH_DOWN: case K.PAGE_DOWN: zap(-1); break;
         case K.INFO: case K.I: closeOverlays(); break;
-        case K.BLUE: case K.B: toggleFav(playList[zapSel]); renderZap(); break;
         case K.BACK: case K.ESC: case K.BACKSPACE: closeOverlays(); break;
-        default: return;
+        default: return false;
       }
+      return true;
     }
+    return false;
+  }
+
+  // OK curto = ação normal; OK mantido (≥ 600 ms) = opções do canal com foco (padrão Android TV / Samsung).
+  // Quando não há canal com foco, o OK atua logo ao carregar (mais rápido).
+  var LONG_MS = 600, okTimer = null, okHeld = false, okFired = false;
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    if (mode === 'login') { loginKey(e); return; }
     e.preventDefault();
+    if (!visible('main') || visible('splash')) return;
+    if (k === K.ENTER && !sheet && !numBuf && focusedChannel()) {
+      if (e.repeat || okHeld) return;
+      okHeld = true; okFired = false;
+      clearTimeout(okTimer);
+      okTimer = setTimeout(function () {
+        okFired = true;
+        var ch = focusedChannel();
+        if (ch) channelOptions(ch);
+      }, LONG_MS);
+      return;
+    }
+    if (k === K.ENTER && e.repeat) return;
+    handleKey(k);
+  });
+  document.addEventListener('keyup', function (e) {
+    if (e.keyCode !== K.ENTER || !okHeld) return;
+    e.preventDefault();
+    okHeld = false;
+    clearTimeout(okTimer);
+    if (!okFired) handleKey(K.ENTER);
   });
   function visible(id) { return !$(id).classList.contains('hidden'); }
 

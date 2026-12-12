@@ -164,7 +164,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 #toast svg { width: 34px; height: 34px; flex: none; color: var(--acc); }
 
 /* ---------- barra de informação / zapping ---------- */
-#zap { position: absolute; left: 0; right: 0; bottom: 0; height: 600px; z-index: 6; padding: 0 var(--sx) var(--sy);
+#zap { position: absolute; left: 0; right: 0; bottom: 0; height: 700px; z-index: 6; padding: 0 var(--sx) var(--sy);
   background: linear-gradient(to top, #07090df7 0%, #07090deb 55%, #07090d99 80%, #07090d00 100%);
   display: flex; flex-direction: column; justify-content: flex-end; }
 .z-head { display: flex; align-items: flex-start; gap: 36px; }
@@ -189,8 +189,16 @@ ul { list-style: none; margin: 0; padding: 0; }
 .z-side { flex: none; text-align: right; display: flex; flex-direction: column; align-items: flex-end; }
 .z-clock { font-size: 52px; font-weight: 500; line-height: 64px; }
 .z-date { font-size: 24px; color: var(--tx2); margin: 4px 0 16px; text-transform: capitalize; }
-.z-row { display: flex; gap: 24px; margin: 40px 0 0; height: 196px; }
+.z-row { display: flex; gap: 24px; margin: 34px 0 0; height: 186px; }
 #zHints { margin-top: 22px; }
+.z-acts { display: flex; gap: 16px; margin-top: 28px; }
+.z-act { height: 64px; padding: 0 28px 0 22px; border-radius: 32px; background: #ffffff1a; display: flex; align-items: center; gap: 14px;
+  font-size: 26px; font-weight: 500; color: var(--tx); white-space: nowrap; }
+.z-act svg { width: 32px; height: 32px; }
+.z-act.on svg { color: var(--fav); }
+.z-act.sel { background: #fff; color: #111; }
+#zap.f-act .card.sel .thumb { transform: none; box-shadow: 0 0 0 3px #ffffff80; }
+#zap.f-act .z-row { opacity: .6; }
 
 /* ---------- lista de canais ---------- */
 #list { position: absolute; left: 0; top: 0; bottom: 0; width: 1220px; z-index: 7; padding: var(--sy) 0 var(--sy) var(--sx);
@@ -242,6 +250,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .ni .lb { font-size: 30px; font-weight: 500; opacity: 0; }
 .ni.on { color: var(--tx); background: #ffffff14; }
 .ni.on::after { content: ''; position: absolute; left: 0; top: 24px; bottom: 24px; width: 5px; border-radius: 3px; background: var(--acc); }
+.ni.exit { margin-top: 36px; }
 .rail-foot { margin-top: auto; display: none; align-items: center; gap: 16px; font-size: 24px; color: var(--tx2); padding-left: 14px; white-space: nowrap; }
 /* menu aberto: expande com nomes (padrão Google TV / Tizen) */
 #home.nav-open #rail { width: 440px; box-shadow: 30px 0 80px #000c; }
@@ -357,6 +366,20 @@ ul { list-style: none; margin: 0; padding: 0; }
 .acct dl { margin: 0; }
 .acct dt { font-size: 22px; color: var(--tx3); text-transform: uppercase; letter-spacing: 1px; margin-top: 22px; }
 .acct dd { margin: 6px 0 0; font-size: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* folha de opções (manter OK) e confirmações */
+#sheet { position: absolute; inset: 0; z-index: 30; background: #07090dc4; display: flex; align-items: center; justify-content: center; }
+.sh-box { width: 820px; background: var(--s1); border: 1px solid var(--line); border-radius: 28px; padding: 44px 44px 32px; box-shadow: 0 30px 90px #000c; }
+.sh-t { font-size: 40px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-s { font-size: 26px; color: var(--tx2); margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sheet ul { margin: 30px 0 28px; }
+.sh-i { height: 88px; border-radius: 18px; display: flex; align-items: center; gap: 24px; padding: 0 28px; font-size: 30px; font-weight: 500; margin-bottom: 6px; }
+.sh-i svg { width: 38px; height: 38px; color: var(--tx2); }
+.sh-i.sel { background: #fff; color: #111; }
+.sh-i.sel svg { color: #3b4250; }
+#sheet { animation: fadeIn 160ms var(--ease-out) both; }
+#sheet .sh-box { animation: popIn 200ms var(--ease-out) both; }
+body.kb .sh-i.sel, body.kb .z-act.sel { animation: itemFocus 140ms var(--ease-out); }
 
 /* =====================================================================
    Movimento (Emil Kowalski + guias de TV)

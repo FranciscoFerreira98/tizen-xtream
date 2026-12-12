@@ -8,17 +8,26 @@ Leitor IPTV para TVs Samsung (Tizen) com login Xtream Codes.
 3. Abre "Xtream Player" e mete servidor, utilizador e password.
 
 ## Comandos
-**Na emissão**
-- **◀ ▶**: barra de informação com os canais vizinhos (Agora / A seguir) · **OK** sintoniza
-- **▲**: Guia TV (grelha de programação) · **▼**: lista de canais (temáticas | canais)
-- **CH+ / CH−**: muda logo de canal · **0–9**: ir para o canal (mostra o nome enquanto escreves)
-- **Back**: volta ao canal anterior · **Azul**: favorito
-- Se um canal falhar, a barra mostra "Sem sinal" e **OK** tenta outra vez
+Tudo funciona só com o **Smart Remote** (o comando sem números nem teclas coloridas):
+setas, **OK**, **Back**, **CH ∧/∨** e **▶‖**.
 
-**Menu** (botão **verde**): menu lateral com Pesquisar · Para si · Guia TV · Explorar · Favoritos · Definições
-- **Amarelo**: Explorar · **Vermelho**: Pesquisar · **Back** volta à TV
-- Pesquisa com teclado no ecrã (letras e números) e resultados à medida que escreves
-- Definições: formato TS/HLS, atualizar canais, limpar histórico, terminar sessão e dados da conta
+**Na emissão**
+- **OK**: barra de informação (Agora / A seguir e canais vizinhos)
+- **◀ ▶**: percorrer os canais na barra · **OK** sintoniza
+- **▼** na barra: ações (Favorito · Canal anterior · Guia TV · Lista · Pesquisar · Menu)
+- **▲**: Guia TV · **▼** (sem barra): lista de canais (temáticas | canais)
+- **CH ∧/∨**: muda logo de canal · **▶‖**: volta ao canal anterior
+- **Back**: abre o menu · se um canal falhar, a barra mostra "Sem sinal" e **OK** tenta outra vez
+
+**Manter OK carregado** em qualquer canal (barra, lista, guia, menu): opções do canal
+(Ver agora · Adicionar/remover dos favoritos · Ver no Guia TV · Voltar ao canal anterior).
+
+**Menu**: menu lateral com Pesquisar · Para si · Guia TV · Explorar · Favoritos · Definições · Sair
+- **Back** volta à TV · **Sair** pede confirmação
+- Pesquisa com teclado no ecrã: escreve o nome **ou o número** do canal (o número exato aparece primeiro)
+
+**Atalhos opcionais** (comandos com números/cores, ou o teclado virtual do botão **123**):
+números vão ao canal · verde menu · amarelo Explorar · vermelho Pesquisar · azul favorito.
 
 ## Reprodução
 Dentro do TizenBrew a app não tem acesso às APIs da Samsung (não há AVPlay).
@@ -26,7 +35,7 @@ Por isso reproduz com `mpegts.js` (TS) e `hls.js` (HLS) diretamente ou através 
 proxy local (`service/service.js`, porta 8092), e usa o `<video>` nativo como último recurso.
 O método que funcionar fica memorizado para o zapping ser mais rápido.
 
-## Design (v2.0)
+## Design (v2.1)
 Interface refeita a partir das guias de design para TV (Android TV / Google TV, Fire TV,
 Samsung Tizen, Apple tvOS "live viewing apps") e do que funciona nas apps de TV em direto:
 - **Distância de 3 m**: texto mínimo de 24 px, corpo de 28–32 px, títulos de 44 px ou mais.
@@ -39,6 +48,8 @@ Samsung Tizen, Apple tvOS "live viewing apps") e do que funciona nas apps de TV 
   emissão é sempre um Back de distância.
 - **Navegação previsível**: menu lateral que se expande ao receber foco (padrão Google TV),
   linha com foco fixa no topo, a posição em cada separador é lembrada.
+- **Só setas + OK + Back**: nenhuma função depende de números ou teclas coloridas (requisito da Samsung
+  para o Smart Remote); opções extra com OK mantido (padrão Android TV) e ações visíveis na barra de informação.
 - **Teclado no ecrã** na pesquisa, mais rápido com o comando do que o teclado do sistema.
 - **Movimento** (princípios de Emil Kowalski): entradas com *ease-out* < 320 ms, saídas
   instantâneas, só `transform`/`opacity`, nenhuma animação com a tecla premida, e respeita
