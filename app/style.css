@@ -153,3 +153,92 @@ svg { fill: currentColor; }
 #setList li .v { margin-left: auto; font-size: 28px; color: #7a7e84; }
 #setList li.sel { background: #000; color: #fff; }
 #setList li.sel .v { color: #ccc; }
+
+/* =====================================================================
+   Movimento (v1.0.3)
+   Regras seguidas (Emil Kowalski — "great animations" + guias TV Android/Fire TV/Samsung):
+   - Entradas com ease-out forte; nada de ease-in em UI. Duração < 300 ms (painéis até ~320 ms).
+   - Só transform e opacity (GPU) — importante nos CPUs fracos das TVs.
+   - Ações muito repetidas (setas do comando) quase sem animação: um "assentar" de 140 ms
+     no foco e nenhuma animação enquanto a tecla está premida (repetição).
+   - Nunca de scale(0): parte de 0.96–0.97 + opacidade.
+   - Feedback imediato ao carregar OK (scale 0.97, 120 ms).
+   - Saídas instantâneas (o Back tem de parecer imediato).
+   ===================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes fadeIn   { from { opacity: 0; } to { opacity: 1; } }
+@keyframes riseIn   { from { opacity: 0; transform: translate3d(0, 48px, 0); } to { opacity: 1; transform: none; } }
+@keyframes upIn     { from { opacity: 0; transform: translate3d(0, 24px, 0); } to { opacity: 1; transform: none; } }
+@keyframes dropIn   { from { opacity: 0; transform: translate3d(0, -20px, 0); } to { opacity: 1; transform: none; } }
+@keyframes drawerIn { from { opacity: .4; transform: translate3d(100%, 0, 0); } to { opacity: 1; transform: none; } }
+@keyframes popIn    { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes navDropIn { from { opacity: 0; transform: translate3d(-50%, -24px, 0); } to { opacity: 1; transform: translate3d(-50%, 0, 0); } }
+@keyframes toastIn  { from { opacity: 0; transform: translate3d(-50%, -24px, 0) scale(.97); } to { opacity: 1; transform: translate3d(-50%, 0, 0); } }
+@keyframes slideFromR { from { opacity: 0; transform: translate3d(40px, 0, 0); } to { opacity: 1; transform: none; } }
+@keyframes slideFromL { from { opacity: 0; transform: translate3d(-40px, 0, 0); } to { opacity: 1; transform: none; } }
+@keyframes focusIn  { from { transform: scale(.96); } to { transform: none; } }
+@keyframes press    { 0% { transform: scale(1); } 40% { transform: scale(.97); } 100% { transform: scale(1); } }
+
+/* painéis: animam sempre que passam de escondidos para visíveis */
+#zap        { animation: riseIn 300ms var(--ease-out) both; }
+#list       { animation: drawerIn 320ms var(--ease-drawer) both; }
+#home       { animation: fadeIn 220ms var(--ease-out) both; }
+#home #nav  { animation: navDropIn 280ms var(--ease-out) both; }
+#home #rows { animation: upIn 300ms var(--ease-out) 40ms both; }
+#hero       { animation: upIn 280ms var(--ease-out) both; }
+#searchBox  { animation: dropIn 220ms var(--ease-out) both; }
+#settings   { animation: drawerIn 300ms var(--ease-drawer) both; }
+#empty      { animation: fadeIn 220ms var(--ease-out) both; }
+#statusPill { animation: dropIn 240ms var(--ease-out) both; }
+#numEntry   { animation: popIn 160ms var(--ease-out) both; }
+#toast      { animation: toastIn 320ms var(--ease-out) both; }
+
+/* spinner: só aparece se o carregamento demorar (evita "flash") e roda mais depressa */
+#spinner { animation: fadeIn 200ms var(--ease-out) 350ms both; }
+.ring { animation-duration: .7s; }
+
+/* login (ecrã raro → pode ter um pouco de encanto: entrada escalonada) */
+.login-card > * { animation: upIn 420ms var(--ease-out) both; }
+.login-card > *:nth-child(2) { animation-delay: 40ms; }
+.login-card > *:nth-child(3) { animation-delay: 80ms; }
+.login-card > *:nth-child(4) { animation-delay: 110ms; }
+.login-card > *:nth-child(5) { animation-delay: 140ms; }
+.login-card > *:nth-child(6) { animation-delay: 170ms; }
+.login-card > *:nth-child(7) { animation-delay: 200ms; }
+#login input, #login select, #login button { transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
+
+/* mudança de separador / temática */
+#home #rows.swap { animation: upIn 220ms var(--ease-out) both; }
+#chans.from-r { animation: slideFromR 200ms var(--ease-out) both; }
+#chans.from-l { animation: slideFromL 200ms var(--ease-out) both; }
+
+/* foco a "assentar" — só logo após uma tecla (body.kb), nunca em redesenhos de EPG */
+.card .tile { transform-origin: 0 50%; }
+body.kb .card.sel .tile,
+body.kb #chans li.sel,
+body.kb #setList li.sel,
+body.kb #nav .ni.foc { animation: focusIn 140ms var(--ease-out); }
+#chans li.sel, #setList li.sel { transform-origin: 50% 50%; }
+
+/* feedback do OK */
+.pressing { animation: press 140ms var(--ease-out) !important; }
+
+/* tecla mantida premida (repetição): zero animação, resposta imediata */
+body.rapid .card.sel .tile, body.rapid #chans li.sel, body.rapid #setList li.sel,
+body.rapid #nav .ni.foc, body.rapid #rows, body.rapid #chans { animation: none !important; }
+
+/* barras de progresso de EPG crescem suavemente quando o tempo avança */
+.cap .pb i, #chans li .pb i { transition: width 600ms var(--ease-in-out); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
+  .ring { animation-duration: .7s !important; }
+}
+
+/* legibilidade a 3 m: dicas um pouco maiores */
+.z-hints { font-size: 24px; }

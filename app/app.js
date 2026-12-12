@@ -13,7 +13,7 @@
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '1.0.2';
+  var VERSION = '1.0.3';
   var LIST_ROWS = 8;
   var ZAP_MS = 7000;
   var ATTEMPT_MS = 15000;
@@ -69,6 +69,11 @@
   function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
   function show(id, on) { $(id).classList.toggle('hidden', !on); }
   function visible(id) { return !$(id).classList.contains('hidden'); }
+  // reinicia uma animação CSS (remove a classe, força reflow, volta a pôr)
+  function replay(el, cls, others) {
+    if (others) others.forEach(function (c) { el.classList.remove(c); });
+    el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+  }
 
   function toast(t, ms) {
     $('toast').textContent = t; show('toast', true);
@@ -167,9 +172,9 @@
   var loginFields = ['server', 'user', 'pass', 'format', 'loginBtn'];
 
   function showLogin(msg) {
-    mode = 'login';
     stopAll();
     hideAll();
+    mode = 'login';   // depois do hideAll (closeOverlays põe mode = 'full')
     show('main', false); show('login', true);
     if (cfg) { $('server').value = cfg.server; $('user').value = cfg.user; $('pass').value = cfg.pass; $('format').value = cfg.format; }
     $('loginMsg').textContent = msg || '';
@@ -394,6 +399,8 @@
 
   function openHome(tab) {
     closeOverlays();
+    lastTab = null;
+    $('rows').classList.remove('swap');
     mode = 'home';
     show('home', true); show('statusPill', true);
     setTab(tab || 'home', true);
@@ -453,6 +460,7 @@
     }).join('');
   }
 
+  var lastTab = null;
   function renderHome() {
     renderNav();
     var tab = home.tab;
@@ -492,6 +500,7 @@
       html += '</div></div>';
     }
     $('rows').innerHTML = tab === 'settings' ? '' : html;
+    if (tab !== lastTab) { if (lastTab !== null) replay($('rows'), 'swap'); lastTab = tab; }
     var emptyMsg = '';
     if (!home.rows.length && tab === 'fav') emptyMsg = 'Ainda não tens favoritos.<br>Na emissão ou numa lista, carrega no botão azul para adicionar um canal.';
     if (!home.rows.length && tab === 'search') emptyMsg = home.query ? 'Nenhum canal encontrado.' : 'Escreve o nome ou o número de um canal.';
@@ -883,8 +892,8 @@
         case K.DOWN: if (listItems.length) { listSel = (listSel + 1) % listItems.length; renderList(); } break;
         case K.CH_UP: case K.PAGE_UP: listSel = Math.max(0, listSel - LIST_ROWS); renderList(); break;
         case K.CH_DOWN: case K.PAGE_DOWN: listSel = Math.min(Math.max(0, listItems.length - 1), listSel + LIST_ROWS); renderList(); break;
-        case K.LEFT: setListCat(listCat - 1); renderList(); break;
-        case K.RIGHT: setListCat(listCat + 1); renderList(); break;
+        case K.LEFT: setListCat(listCat - 1); renderList(); replay($('chans'), 'from-l', ['from-r']); break;
+        case K.RIGHT: setListCat(listCat + 1); renderList(); replay($('chans'), 'from-r', ['from-l']); break;
         case K.ENTER: {
           var c2 = listItems[listSel];
           if (!c2) break;
@@ -899,6 +908,26 @@
       }
     }
     e.preventDefault();
+  });
+
+  // ---------- movimento ----------
+  // Corre depois do handler principal (já com o DOM redesenhado):
+  //  - body.kb durante ~180 ms após uma tecla → o foco novo "assenta" (só em navegação, não em redesenhos de EPG)
+  //  - body.rapid enquanto a tecla está premida → sem animações, zapping/scroll instantâneo
+  //  - OK → pequeno "press" no elemento focado
+  var kbTimer = null;
+  document.addEventListener('keydown', function (e) {
+    var b = document.body;
+    b.classList.toggle('rapid', !!e.repeat);
+    b.classList.remove('kb'); void b.offsetWidth; b.classList.add('kb');
+    clearTimeout(kbTimer);
+    kbTimer = setTimeout(function () { b.classList.remove('kb'); b.classList.remove('rapid'); }, 180);
+    if (e.keyCode === K.ENTER && !e.repeat) {
+      var el = document.querySelector('#zap:not(.hidden) .card.sel .tile, #home:not(.hidden) .card.sel .tile, ' +
+        '#list:not(.hidden) #chans li.sel, #home:not(.hidden) #setList li.sel, #home:not(.hidden) #nav .ni.foc, #login:not(.hidden) .focused');
+      if (el) { el.classList.remove('pressing'); void el.offsetWidth; el.classList.add('pressing');
+        setTimeout(function () { el.classList.remove('pressing'); }, 160); }
+    }
   });
 
   // ---------- arranque ----------

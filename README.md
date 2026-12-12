@@ -25,3 +25,12 @@ Dentro do TizenBrew a app não tem acesso às APIs da Samsung (não há AVPlay).
 Por isso reproduz com `mpegts.js` (TS) e `hls.js` (HLS) diretamente ou através do
 proxy local (`service/service.js`, porta 8092), e usa o `<video>` nativo como último recurso.
 O método que funcionar fica memorizado para o zapping ser mais rápido.
+
+## Movimento e UX para TV (v1.0.3)
+Baseado nas guias de TV (Android TV, Fire TV, Samsung — foco sempre visível, navegação
+previsível em 4 direções, feedback imediato ao OK) e nos princípios de animação do Emil Kowalski:
+- Painéis entram com *ease-out* forte (`cubic-bezier(0.23, 1, 0.32, 1)`), sempre < ~300 ms; saídas instantâneas.
+- Só `transform` e `opacity` (GPU), para fluidez nos processadores das TVs.
+- Navegação com as setas quase sem animação (foco "assenta" em 140 ms) e **nenhuma** com a tecla premida.
+- OK dá um pequeno "press" (scale 0.97). O spinner só aparece se o carregamento demorar.
+- Respeita `prefers-reduced-motion`.
