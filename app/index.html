@@ -5,21 +5,25 @@
   <title>Xtream Player</title>
   <link rel="stylesheet" href="style.css">
   <script src="$WEBAPIS/webapis/webapis.js"></script>
+  <script src="lib/mpegts.js"></script>
+  <script src="lib/hls.min.js"></script>
 </head>
 <body>
   <!-- Ecrã de login -->
   <section id="login" class="screen">
-    <h1>Xtream Player</h1>
-    <p class="hint">Usa as setas para mudar de campo e OK para escrever.</p>
-    <input id="server" class="focusable" placeholder="Servidor (ex: http://exemplo.com:8080)">
-    <input id="user" class="focusable" placeholder="Utilizador">
-    <input id="pass" class="focusable" type="password" placeholder="Password">
-    <select id="format" class="focusable">
-      <option value="ts">Formato: TS (recomendado)</option>
-      <option value="m3u8">Formato: HLS (m3u8)</option>
-    </select>
-    <button id="loginBtn" class="focusable">Entrar</button>
-    <p id="loginMsg" class="msg"></p>
+    <div class="login-card">
+      <div class="brand"><span class="brand-dot"></span>Xtream TV</div>
+      <p class="hint">Usa as setas para mudar de campo e OK para escrever.</p>
+      <input id="server" class="focusable" placeholder="Servidor (ex: http://exemplo.com:8080)">
+      <input id="user" class="focusable" placeholder="Utilizador">
+      <input id="pass" class="focusable" type="password" placeholder="Password">
+      <select id="format" class="focusable">
+        <option value="ts">Formato: TS (recomendado)</option>
+        <option value="m3u8">Formato: HLS (m3u8)</option>
+      </select>
+      <button id="loginBtn" class="focusable">Entrar</button>
+      <p id="loginMsg" class="msg"></p>
+    </div>
   </section>
 
   <!-- Ecrã principal -->
@@ -27,18 +31,61 @@
     <div id="player">
       <object id="av" type="application/avplayer"></object>
       <video id="vid" playsinline></video>
-      <div id="osd" class="hidden"><span id="osdNum"></span> <span id="osdName"></span></div>
-      <div id="status"></div>
     </div>
-    <aside id="sidebar">
-      <div id="catTitle"></div>
-      <ul id="cats"></ul>
-      <ul id="chans" class="hidden"></ul>
-      <div class="legend">
-        <span class="k red"></span>Sair conta
-        <span class="k green"></span>Lista on/off
-        <span class="k yellow"></span>Categorias
+
+    <div id="spinner" class="hidden"><div class="ring"></div></div>
+    <div id="toast" class="hidden"></div>
+    <div id="numEntry" class="hidden"></div>
+    <div id="clockTop" class="hidden"></div>
+
+    <!-- Barra de zapping (inferior) -->
+    <div id="banner" class="hidden">
+      <div class="b-logo"><img id="bLogo" alt=""><span id="bLogoTxt"></span></div>
+      <div class="b-info">
+        <div class="b-head">
+          <span id="bNum" class="b-num"></span>
+          <span id="bName" class="b-name"></span>
+          <span id="bFav" class="b-fav hidden">★</span>
+        </div>
+        <div class="b-now">
+          <span class="tag">AGORA</span>
+          <span id="bNowTime" class="b-time"></span>
+          <span id="bNowTitle" class="b-title"></span>
+        </div>
+        <div class="b-bar"><div id="bProg"></div></div>
+        <div class="b-next">
+          <span class="tag dim">A SEGUIR</span>
+          <span id="bNextTime" class="b-time"></span>
+          <span id="bNextTitle" class="b-title"></span>
+        </div>
       </div>
+      <div class="b-side">
+        <div id="bClock" class="b-clock"></div>
+        <div id="bDate" class="b-date"></div>
+        <div id="bErr" class="b-err"></div>
+      </div>
+    </div>
+
+    <!-- Lista de canais (esquerda) -->
+    <aside id="list" class="hidden">
+      <div class="l-head">
+        <span class="arrow">‹</span>
+        <span id="lCat"></span>
+        <span class="arrow">›</span>
+      </div>
+      <div id="lCount" class="l-count"></div>
+      <ul id="chans"></ul>
+      <div class="legend">
+        <span><i class="k blue"></i>Favorito</span>
+        <span><i class="k yellow"></i>Temáticas</span>
+        <span><i class="k red"></i>Sair</span>
+      </div>
+    </aside>
+
+    <!-- Temáticas (categorias) -->
+    <aside id="cats" class="hidden">
+      <div class="c-title">Temáticas</div>
+      <ul id="catList"></ul>
     </aside>
   </section>
 
