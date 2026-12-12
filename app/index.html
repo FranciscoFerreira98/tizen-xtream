@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <title>Xtream Player</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+  <!-- Ecrã de login -->
+  <section id="login" class="screen">
+    <h1>Xtream Player</h1>
+    <p class="hint">Usa as setas para mudar de campo e OK para escrever.</p>
+    <input id="server" class="focusable" placeholder="Servidor (ex: http://exemplo.com:8080)">
+    <input id="user" class="focusable" placeholder="Utilizador">
+    <input id="pass" class="focusable" type="password" placeholder="Password">
+    <select id="format" class="focusable">
+      <option value="ts">Formato: TS (recomendado)</option>
+      <option value="m3u8">Formato: HLS (m3u8)</option>
+    </select>
+    <button id="loginBtn" class="focusable">Entrar</button>
+    <p id="loginMsg" class="msg"></p>
+  </section>
+
+  <!-- Ecrã principal -->
+  <section id="main" class="screen hidden">
+    <div id="player">
+      <object id="av" type="application/avplayer"></object>
+      <video id="vid" playsinline></video>
+      <div id="osd" class="hidden"><span id="osdNum"></span> <span id="osdName"></span></div>
+      <div id="status"></div>
+    </div>
+    <aside id="sidebar">
+      <div id="catTitle"></div>
+      <ul id="cats"></ul>
+      <ul id="chans" class="hidden"></ul>
+      <div class="legend">
+        <span class="k red"></span>Sair conta
+        <span class="k green"></span>Lista on/off
+        <span class="k yellow"></span>Categorias
+      </div>
+    </aside>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
