@@ -7,14 +7,18 @@ Leitor IPTV para TVs Samsung (Tizen) com login Xtream Codes.
 2. Na TV: TizenBrew → botão verde → **Add GitHub Module** → `teuuser/tizen-xtream`.
 3. Abre "Xtream Player" e mete servidor, utilizador e password.
 
-## Comandos
-- **OK**: abrir a lista de canais · na lista, OK reproduz (OK no canal atual fecha a lista)
-- **↑/↓ ou CH+/CH−** em ecrã inteiro: mudar de canal (com barra Agora / A seguir)
-- **Lista**: ↑/↓ escolher · ←/→ mudar de temática · CH+/CH− página
-- **Números**: ir diretamente para o canal
-- **Back**: em ecrã inteiro volta ao canal anterior · na lista fecha
-- **Info / ← / →**: mostrar a barra do canal
-- **Azul**: favorito · **Amarelo**: temáticas · **Verde**: lista · **Vermelho (2×)**: terminar sessão
+## Comandos (inspirados na navegação das boxes de operador)
+**Na emissão**
+- **‹ / ›**: faixa de zapping com o canal anterior/seguinte · **OK** sintoniza
+- **▲**: Explorar — o que está a passar, agrupado por temáticas
+- **▼**: lista rápida de canais (‹ › muda de temática)
+- **CH+ / CH−**: muda logo de canal · **números**: ir para o canal
+- **Back**: volta ao canal anterior
+- **Azul**: favorito
+
+**Menu** (botão verde): ♥ Favoritos · Para Si · Explorar · TV · ⚙ Definições · 🔍 Pesquisa
+- **Amarelo**: Explorar · **Vermelho**: Pesquisa
+- Definições: formato TS/HLS, atualizar canais, limpar recentes, sobre, terminar sessão
 
 ## Reprodução
 Dentro do TizenBrew a app não tem acesso às APIs da Samsung (não há AVPlay).

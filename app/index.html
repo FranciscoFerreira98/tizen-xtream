@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Xtream Player</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700&display=swap">
   <link rel="stylesheet" href="style.css">
   <script src="$WEBAPIS/webapis/webapis.js"></script>
   <script src="lib/mpegts.js"></script>
@@ -12,8 +13,8 @@
   <!-- Ecrã de login -->
   <section id="login" class="screen">
     <div class="login-card">
-      <div class="brand"><span class="brand-dot"></span>Xtream TV</div>
-      <p class="hint">Usa as setas para mudar de campo e OK para escrever.</p>
+      <h1>Bem-vindo</h1>
+      <p class="hint">Introduz os dados da tua conta Xtream. Usa as setas para mudar de campo e OK para escrever.</p>
       <input id="server" class="focusable" placeholder="Servidor (ex: http://exemplo.com:8080)">
       <input id="user" class="focusable" placeholder="Utilizador">
       <input id="pass" class="focusable" type="password" placeholder="Password">
@@ -34,59 +35,54 @@
     </div>
 
     <div id="spinner" class="hidden"><div class="ring"></div></div>
-    <div id="toast" class="hidden"></div>
     <div id="numEntry" class="hidden"></div>
-    <div id="clockTop" class="hidden"></div>
 
-    <!-- Barra de zapping (inferior) -->
-    <div id="banner" class="hidden">
-      <div class="b-logo"><img id="bLogo" alt=""><span id="bLogoTxt"></span></div>
-      <div class="b-info">
-        <div class="b-head">
-          <span id="bNum" class="b-num"></span>
-          <span id="bName" class="b-name"></span>
-          <span id="bFav" class="b-fav hidden">★</span>
-        </div>
-        <div class="b-now">
-          <span class="tag">AGORA</span>
-          <span id="bNowTime" class="b-time"></span>
-          <span id="bNowTitle" class="b-title"></span>
-        </div>
-        <div class="b-bar"><div id="bProg"></div></div>
-        <div class="b-next">
-          <span class="tag dim">A SEGUIR</span>
-          <span id="bNextTime" class="b-time"></span>
-          <span id="bNextTitle" class="b-title"></span>
-        </div>
+    <!-- Pill do canto superior direito (relógio) -->
+    <div id="statusPill" class="hidden">
+      <svg viewBox="0 0 24 24"><path d="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z"/></svg>
+      <span id="spNum"></span>
+      <span id="clock"></span>
+    </div>
+
+    <!-- Faixa de zapping (inferior) -->
+    <div id="zap" class="hidden">
+      <div class="z-top">
+        <div id="zInfo" class="z-info"></div>
+        <div id="zCat" class="z-cat"></div>
       </div>
-      <div class="b-side">
-        <div id="bClock" class="b-clock"></div>
-        <div id="bDate" class="b-date"></div>
-        <div id="bErr" class="b-err"></div>
+      <div id="zRow" class="z-row"></div>
+      <div class="z-hints">
+        <span><b>‹ ›</b> canais</span><span><b>OK</b> ver</span><span><b>▲</b> temáticas</span><span><b>▼</b> lista</span>
+        <span><i class="k blue"></i>favorito</span>
       </div>
     </div>
 
-    <!-- Lista de canais (esquerda) -->
+    <!-- Lista rápida (direita) -->
     <aside id="list" class="hidden">
-      <div class="l-head">
-        <span class="arrow">‹</span>
-        <span id="lCat"></span>
-        <span class="arrow">›</span>
-      </div>
+      <div class="l-head"><span class="arrow">‹</span><span id="lCat"></span><span class="arrow">›</span></div>
       <div id="lCount" class="l-count"></div>
       <ul id="chans"></ul>
-      <div class="legend">
-        <span><i class="k blue"></i>Favorito</span>
-        <span><i class="k yellow"></i>Temáticas</span>
-        <span><i class="k red"></i>Sair</span>
-      </div>
     </aside>
 
-    <!-- Temáticas (categorias) -->
-    <aside id="cats" class="hidden">
-      <div class="c-title">Temáticas</div>
-      <ul id="catList"></ul>
-    </aside>
+    <!-- Menu / Início -->
+    <div id="home" class="hidden">
+      <div class="h-shade"></div>
+      <nav id="nav"></nav>
+      <div id="hero" class="hidden">
+        <div class="h-label"><span>A ver agora</span><span class="h-sep"></span><span id="heroCh"></span></div>
+        <div id="heroTitle" class="h-title"></div>
+        <div id="heroSub" class="h-sub"></div>
+      </div>
+      <div id="searchBox" class="hidden">
+        <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <input id="searchInput" placeholder="Pesquisar canais">
+      </div>
+      <div id="rows"></div>
+      <div id="empty" class="hidden"></div>
+      <aside id="settings" class="hidden"><ul id="setList"></ul></aside>
+    </div>
+
+    <div id="toast" class="hidden"></div>
   </section>
 
   <script src="app.js"></script>
