@@ -1,22 +1,26 @@
-/* Xtream Player — módulo TizenBrew
- * UX inspirada na interface das boxes de operador portuguesas:
- *  - Emissão: ‹ › canal anterior/seguinte numa faixa de cartões em baixo (OK sintoniza)
- *             ▲ programas a passar agrupados por temáticas · ▼ lista rápida de canais
- *             CH± muda logo de canal · Back volta ao canal anterior · números vão ao canal
- *  - Menu (verde): ♥ Favoritos · Para Si · Explorar · TV · ⚙ Definições · 🔍 Pesquisa
- * Reprodução: AVPlay (se existir) → mpegts.js (TS via MSE) → hls.js → <video> nativo.
- * Dentro do TizenBrew não há acesso a webapis (sem AVPlay), por isso o caminho normal é
- * mpegts.js / hls.js, diretamente ou através do proxy local (service/service.js).
+/* Xtream Player — módulo TizenBrew (v2.0)
+ *
+ * Interface para TV desenhada a partir das guias de 10 pés (Android TV / Google TV, Fire TV,
+ * Samsung Tizen, Apple tvOS "live viewing apps"):
+ *  - Emissão: barra de informação com Agora/A seguir + faixa de canais vizinhos (‹ › e OK)
+ *             ▼ lista de canais em duas colunas (temáticas | canais) · ▲ guia TV
+ *             CH± muda logo de canal · números vão ao canal · Back volta ao canal anterior
+ *  - Menu (verde): menu lateral com Pesquisar · Para si · Guia TV · Explorar · Favoritos · Definições
+ *  - Pesquisa com teclado no ecrã (sem depender do teclado do sistema).
+ * Reprodução: AVPlay (se existir) → mpegts.js (TS via MSE) → hls.js → <video> nativo,
+ * diretamente ou através do proxy local (service/service.js).
  */
 (function () {
   'use strict';
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '1.0.3';
-  var LIST_ROWS = 8;
-  var ZAP_MS = 7000;
+  var VERSION = '2.0.0';
+  var LIST_ROWS = 7, CAT_ROWS = 11, GUIDE_ROWS = 6;
+  var ZAP_MS = 8000;
   var ATTEMPT_MS = 15000;
+  var GUIDE_SPAN = 2 * 3600000;        // janela do guia: 2 h
+  var GUIDE_W = 1240;                  // largura da linha temporal (px)
 
   var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27, BACKSPACE: 8,
     CH_UP: 427, CH_DOWN: 428, PAGE_UP: 33, PAGE_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406,
@@ -28,34 +32,42 @@
     heart: 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z',
     gear: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
     search: 'M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+    home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+    guide: 'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z',
+    apps: 'M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z',
     tune: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
     refresh: 'M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
     history: 'M13 3a9 9 0 00-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0013 21a9 9 0 000-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z',
     logout: 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z',
-    info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z'
+    info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
+    warn: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
+    del: 'M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-3 12.59L17.59 17 14 13.41 10.41 17 9 15.59 12.59 12 9 8.41 10.41 7 14 10.59 17.59 7 19 8.41 15.41 12 19 15.59z',
+    space: 'M18 9v4H6V9H4v6h16V9z',
+    clear: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+    user: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+    tv: 'M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z',
+    check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'
   };
   function icon(n) { return '<svg viewBox="0 0 24 24"><path d="' + ICONS[n] + '"/></svg>'; }
 
   var $ = function (id) { return document.getElementById(id); };
-  var cfg = null;
-  var categories = [], realCats = [], allStreams = [], byNum = {}, byId = {};
+  var cfg = null, userInfo = null;
+  var categories = [], realCats = [], allStreams = [], byNum = {}, byId = {}, catCount = {};
   var favs = [], recents = [];
   var mode = 'login';                 // login | full | zap | list | home
-  var loginSel = 0;
   var playList = [], playCat = 0, cur = null, prev = null;
   var numBuf = '', numTimer = null, toastTimer = null, zapTimer = null, epgTimer = null;
   var hasAV = false, proxyOK = false, useProxyApi = null;
 
   // ---------- utilitários ----------
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (m) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]; }); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]; }); }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function hhmm(d) { d = new Date(d); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  var DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  function dateLabel(d) { d = d || new Date(); return DIAS[d.getDay()] + ', ' + d.getDate() + ' ' + MESES[d.getMonth()]; }
   function cleanName(n) { return String(n || '').replace(/^\s*[A-Z]{2,4}\s*[:|]\s*/, '').trim(); }
-  function initials(n) {
-    var w = cleanName(n).split(/\s+/).filter(Boolean);
-    return ((w[0] || '?').charAt(0) + (w[1] ? w[1].charAt(0) : (w[0] || '').charAt(1))).toUpperCase();
-  }
   function fold(s) {
     s = String(s || '').toLowerCase();
     try { s = s.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (e) {}
@@ -68,17 +80,27 @@
   function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
   function show(id, on) { $(id).classList.toggle('hidden', !on); }
-  function visible(id) { return !$(id).classList.contains('hidden'); }
-  // reinicia uma animação CSS (remove a classe, força reflow, volta a pôr)
-  function replay(el, cls, others) {
-    if (others) others.forEach(function (c) { el.classList.remove(c); });
-    el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function replay(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+  function dur(ms) {
+    var m = Math.max(0, Math.round(ms / 60000));
+    return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60 ? pad(m % 60) + ' min' : '') : m + ' min';
   }
 
-  function toast(t, ms) {
-    $('toast').textContent = t; show('toast', true);
+  function toast(t, ms, ic) {
+    $('toast').innerHTML = icon(ic || 'info') + '<span>' + esc(t) + '</span>';
+    show('toast', false); void $('toast').offsetWidth; show('toast', true);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { show('toast', false); }, ms || 2500);
+    toastTimer = setTimeout(function () { show('toast', false); }, ms || 2600);
+  }
+
+  // teclas de ajuda: [['ok','Ver'], ['lr','Canais'], ['blue','Favorito']]
+  var KEYCAP = { ok: 'OK', lr: '◀ ▶', ud: '▲ ▼', up: '▲', down: '▼', left: '◀', right: '▶', back: '↩', ch: 'CH ±', num: '0–9' };
+  function hints(list) {
+    return list.map(function (h) {
+      var k = h[0], cap = /^(red|green|yellow|blue)$/.test(k) ? '<span class="key dot ' + k + '"></span>' : '<span class="key">' + KEYCAP[k] + '</span>';
+      return '<span class="h">' + cap + esc(h[1]) + '</span>';
+    }).join('');
   }
 
   function registerKeys() {
@@ -129,10 +151,10 @@
     var id = ch.stream_id;
     if (epgFresh(ch)) return Promise.resolve(epgCache[id].list);
     if (epgPending[id]) return epgPending[id];
-    epgPending[id] = api('get_short_epg&stream_id=' + id + '&limit=4').then(function (r) {
+    epgPending[id] = api('get_short_epg&stream_id=' + id + '&limit=8').then(function (r) {
       var list = ((r && r.epg_listings) || []).map(function (e) {
-        return { title: b64(e.title), start: +e.start_timestamp * 1000, end: +e.stop_timestamp * 1000 };
-      }).filter(function (e) { return e.start && e.end; })
+        return { title: b64(e.title), desc: b64(e.description), start: +e.start_timestamp * 1000, end: +e.stop_timestamp * 1000 };
+      }).filter(function (e) { return e.start && e.end > e.start; })
         .sort(function (a, b) { return a.start - b.start; });
       epgCache[id] = { t: Date.now(), list: list };
       delete epgPending[id];
@@ -147,46 +169,73 @@
     for (i = 0; i < list.length; i++) if (list[i].start > now) return { now: null, next: list[i] };
     return { now: null, next: null };
   }
-  function progress(p) { return p ? Math.max(0, Math.min(100, (Date.now() - p.start) / (p.end - p.start) * 100)) : 0; }
-  function remaining(p) {
-    var m = Math.max(0, Math.round((p.end - Date.now()) / 60000));
-    return m >= 60 ? Math.floor(m / 60) + 'h' + pad(m % 60) + ' para terminar' : m + 'min para terminar';
-  }
+  function progress(p) { return p ? clamp((Date.now() - p.start) / (p.end - p.start) * 100, 0, 100) : 0; }
+  function remaining(p) { return 'faltam ' + dur(p.end - Date.now()); }
 
-  // carrega EPG dos cartões visíveis (com pequeno atraso para não disparar durante o scroll)
+  // carrega EPG dos elementos visíveis (com atraso para não disparar durante o scroll)
   function loadEpgFor(chs, redraw) {
     clearTimeout(epgTimer);
     epgTimer = setTimeout(function () {
       chs.forEach(function (ch) {
         if (ch && !epgFresh(ch)) getEpg(ch).then(function () { softRedraw(redraw); });
       });
-    }, 300);
+    }, 250);
   }
-  var softTimer = null;
+  var softTimer = null, softFns = [];
   function softRedraw(fn) {
+    if (softFns.indexOf(fn) < 0) softFns.push(fn);
     if (softTimer) return;
-    softTimer = setTimeout(function () { softTimer = null; fn(); }, 150);
+    softTimer = setTimeout(function () {
+      var fns = softFns; softFns = []; softTimer = null;
+      fns.forEach(function (f) { f(); });
+    }, 150);
   }
+
+  // ---------- logótipos ----------
+  var badLogo = {};
+  function hue(ch) {
+    var s = ch._name || '', h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+    return 'linear-gradient(135deg,hsl(' + h + ',52%,40%),hsl(' + ((h + 40) % 360) + ',55%,24%))';
+  }
+  function iniHTML(ch) { return '<span class="ini" style="background:' + hue(ch) + '">' + esc(ch._name) + '</span>'; }
+  function logoHTML(ch) {
+    var u = ch.stream_icon;
+    if (!u || badLogo[u]) return iniHTML(ch);
+    return '<img src="' + esc(u) + '" data-n="' + esc(ch._name) + '" data-c="' + hue(ch) + '" onerror="xpLogoErr(this)">';
+  }
+  window.xpLogoErr = function (img) {
+    badLogo[img.getAttribute('src')] = 1;
+    var s = document.createElement('span');
+    s.className = 'ini'; s.style.background = img.getAttribute('data-c'); s.textContent = img.getAttribute('data-n');
+    if (img.parentNode) img.parentNode.replaceChild(s, img);
+  };
 
   // ---------- login ----------
-  var loginFields = ['server', 'user', 'pass', 'format', 'loginBtn'];
+  var loginFields = ['f-server', 'f-user', 'f-pass', 'f-format', 'f-go'];
+  var loginSel = 0, loginFormat = 'ts', loginBusy = false;
 
-  function showLogin(msg) {
+  function showLogin(msg, isErr) {
     stopAll();
     hideAll();
     mode = 'login';   // depois do hideAll (closeOverlays põe mode = 'full')
-    show('main', false); show('login', true);
-    if (cfg) { $('server').value = cfg.server; $('user').value = cfg.user; $('pass').value = cfg.pass; $('format').value = cfg.format; }
-    $('loginMsg').textContent = msg || '';
-    focusLogin(0);
+    show('main', false); show('splash', false); show('login', true);
+    if (cfg) { $('server').value = cfg.server; $('user').value = cfg.user; $('pass').value = cfg.pass; loginFormat = cfg.format || 'ts'; }
+    setLoginMsg(msg || '', isErr);
+    renderFormat();
+    focusLogin(cfg && cfg.server ? 4 : 0);
   }
-
+  function setLoginMsg(t, err) { $('loginMsg').textContent = t; $('loginMsg').classList.toggle('err', !!err); }
+  function renderFormat() {
+    var s = $('f-format').querySelectorAll('[data-v]');
+    for (var i = 0; i < s.length; i++) s[i].classList.toggle('on', s[i].getAttribute('data-v') === loginFormat);
+  }
   function focusLogin(i) {
-    loginSel = (i + loginFields.length) % loginFields.length;
+    loginSel = clamp(i, 0, loginFields.length - 1);
     loginFields.forEach(function (id, n) { $(id).classList.toggle('focused', n === loginSel); });
-    var el = $(loginFields[loginSel]);
-    if (el.tagName !== 'INPUT') el.focus(); else if (document.activeElement) document.activeElement.blur();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   }
+  function loginInput() { var f = $(loginFields[loginSel]); return f.querySelector('input'); }
 
   function normServer(s) {
     s = (s || '').trim().replace(/\/+$/, '');
@@ -195,39 +244,67 @@
   }
 
   function doLogin() {
+    if (loginBusy) return;
     var c = { server: normServer($('server').value), user: $('user').value.trim(),
-      pass: $('pass').value.trim(), format: $('format').value };
-    if (!c.server || !c.user || !c.pass) { $('loginMsg').textContent = 'Preenche os três campos.'; return; }
-    cfg = c;
-    $('loginMsg').textContent = 'A ligar…';
+      pass: $('pass').value.trim(), format: loginFormat };
+    if (!c.server) { setLoginMsg('Falta o endereço do servidor.', true); focusLogin(0); return; }
+    if (!c.user) { setLoginMsg('Falta o utilizador.', true); focusLogin(1); return; }
+    if (!c.pass) { setLoginMsg('Falta a palavra-passe.', true); focusLogin(2); return; }
+    cfg = c; useProxyApi = null;
+    loginBusy = true; $('f-go').classList.add('busy'); $('f-go').textContent = 'A ligar…';
+    setLoginMsg('');
     api('').then(function (info) {
-      if (!info || !info.user_info || String(info.user_info.auth) !== '1') throw new Error('Credenciais inválidas');
+      if (!info || !info.user_info || String(info.user_info.auth) !== '1') throw new Error('utilizador ou palavra-passe errados');
+      userInfo = info.user_info;
       store(STORE, cfg);
+      endBusy();
       return loadData();
-    }).catch(function (e) { $('loginMsg').textContent = 'Erro: ' + e.message; });
+    }).catch(function (e) { endBusy(); setLoginMsg('Não foi possível entrar: ' + e.message, true); });
+    function endBusy() { loginBusy = false; $('f-go').classList.remove('busy'); $('f-go').textContent = 'Entrar'; }
+  }
+
+  function loginKey(e) {
+    var k = e.keyCode, inp = loginInput();
+    var typing = inp && document.activeElement === inp;
+    if (typing) {
+      if (k === K.ENTER || k === K.DONE || k === K.CANCEL || k === K.DOWN || k === K.UP) {
+        inp.blur(); focusLogin(loginSel + (k === K.UP ? -1 : 1));
+        e.preventDefault();
+      }
+      return;
+    }
+    var id = loginFields[loginSel];
+    if (k === K.DOWN) focusLogin(loginSel + 1);
+    else if (k === K.UP) focusLogin(loginSel - 1);
+    else if ((k === K.LEFT || k === K.RIGHT) && id === 'f-format') { loginFormat = k === K.LEFT ? 'ts' : 'm3u8'; renderFormat(); }
+    else if (k === K.ENTER) {
+      if (inp) inp.focus();
+      else if (id === 'f-go') doLogin();
+      else if (id === 'f-format') { loginFormat = loginFormat === 'ts' ? 'm3u8' : 'ts'; renderFormat(); }
+    } else if (k === K.BACK) exitApp();
+    e.preventDefault();
   }
 
   // ---------- dados ----------
   function loadData() {
-    show('login', false); show('main', true);
+    show('login', false); show('main', true); show('splash', true);
     mode = 'full';
-    show('spinner', true);
-    return Promise.all([api('get_live_categories'), api('get_live_streams'), checkProxy()]).then(function (res) {
+    return Promise.all([api('get_live_categories'), api('get_live_streams'), checkProxy(),
+      userInfo ? null : api('').then(function (i) { userInfo = i && i.user_info; }).catch(function () {})]).then(function (res) {
       var cats = res[0] || [], streams = res[1] || [];
       allStreams = streams.sort(function (a, b) { return (+a.num || 0) - (+b.num || 0); });
-      byNum = {}; byId = {};
+      byNum = {}; byId = {}; catCount = {};
       allStreams.forEach(function (s, i) {
         s._n = +s.num || (i + 1); s._id = String(s.stream_id); s._name = cleanName(s.name); s._f = fold(s.name);
         byNum[s._n] = s; byId[s._id] = s;
+        catCount[s.category_id] = (catCount[s.category_id] || 0) + 1;
       });
-      var counts = {};
-      allStreams.forEach(function (s) { counts[s.category_id] = (counts[s.category_id] || 0) + 1; });
-      realCats = cats.filter(function (c) { return counts[c.category_id]; });
+      realCats = cats.filter(function (c) { return catCount[c.category_id]; });
       categories = [{ category_id: '__all', category_name: 'Todos os canais' },
         { category_id: '__fav', category_name: 'Favoritos' }].concat(realCats);
       favs = load(STORE + '_favs', []).filter(function (id) { return byId[id]; });
       recents = load(STORE + '_recent', []).filter(function (id) { return byId[id]; });
-      show('spinner', false);
+      show('splash', false);
 
       var last = load(STORE + '_last', null);
       var ci = last ? catIndex(last.cat) : 0;
@@ -235,8 +312,8 @@
       var ch = last && byId[String(last.id)];
       if (ch) { playChannel(ch, ci); showZap(); }
       else if (allStreams.length) { playChannel(allStreams[0], 0); openHome('home'); }
-      else toast('A lista não tem canais', 5000);
-    }).catch(function (e) { showLogin('Erro a carregar: ' + e.message); });
+      else toast('A lista não tem canais', 5000, 'warn');
+    }).catch(function (e) { showLogin('Erro a carregar os canais: ' + e.message, true); });
   }
 
   function catIndex(id) {
@@ -250,6 +327,13 @@
     if (c.category_id === '__all') return allStreams;
     if (c.category_id === '__fav') return favs.map(function (id) { return byId[id]; }).filter(Boolean);
     return allStreams.filter(function (s) { return s.category_id === c.category_id; });
+  }
+  function countOf(ci) {
+    var c = categories[ci];
+    if (!c) return 0;
+    if (c.category_id === '__all') return allStreams.length;
+    if (c.category_id === '__fav') return favs.length;
+    return catCount[c.category_id] || 0;
   }
 
   function indexOfId(arr, id) {
@@ -267,10 +351,13 @@
   function toggleFav(ch) {
     if (!ch) return;
     var i = favs.indexOf(ch._id);
-    if (i >= 0) { favs.splice(i, 1); toast('Removido dos favoritos'); }
-    else { favs.push(ch._id); toast('♥  ' + ch._name + ' adicionado aos favoritos'); }
+    if (i >= 0) { favs.splice(i, 1); toast(ch._name + ' removido dos favoritos', 0, 'heart'); }
+    else { favs.push(ch._id); toast(ch._name + ' adicionado aos favoritos', 0, 'heart'); }
     store(STORE + '_favs', favs);
-    if (categories[playCat] && categories[playCat].category_id === '__fav') playList = itemsOf(playCat);
+    if (categories[playCat] && categories[playCat].category_id === '__fav') {
+      playList = itemsOf(playCat);
+      if (!playList.length) { playCat = 0; playList = allStreams; }
+    }
   }
 
   function addRecent(ch) {
@@ -282,33 +369,21 @@
   }
 
   // ---------- cartões ----------
-  function tileHTML(ch) {
-    return '<div class="tile">' + (ch.stream_icon
-      ? '<img src="' + esc(ch.stream_icon) + '" onerror="this.outerHTML=\'<span class=tn>' + esc(ch._name).replace(/'/g, '') + '</span>\'">'
-      : '<span class="tn">' + esc(ch._name) + '</span>') + '</div>';
-  }
-
-  function capHTML(ch) {
-    var nn = nowNext(ch), now = nn && nn.now;
-    return '<div class="cap">' + (now ? '<div class="pb"><i style="width:' + progress(now).toFixed(1) + '%"></i></div>' : '') +
-      '<div class="t">' + esc(now ? now.title : ch._name) + '</div>' +
-      '<div class="s">' + (now ? esc(ch._n + ' · ' + ch._name + ' · ' + remaining(now))
-        : esc(ch._n + ' · ' + (nn ? 'Sem informação de programa' : 'A carregar…'))) + '</div></div>';
-  }
-
+  // opts: { size: 'sm'|'xs', sub: false }
   function cardHTML(ch, sel, opts) {
     opts = opts || {};
-    var playing = cur && cur._id === ch._id;
-    return '<div class="card' + (sel ? ' sel' : '') + '">' +
-      (opts.label ? '<div class="lbl"><b>' + ch._n + '</b>' + esc(ch._name) + '</div>' : '') +
-      '<div style="position:relative">' + tileHTML(ch) +
-      (sel && nowNext(ch) && nowNext(ch).now ? '<span class="agora">AGORA</span>' : '') +
-      (isFav(ch) ? '<span class="fav">♥</span>' : '') +
-      (playing && !sel ? '<span class="live-dot"></span>' : '') + '</div>' +
-      (sel ? capHTML(ch) : '') + '</div>';
+    var playing = cur && cur._id === ch._id, nn = nowNext(ch), now = nn && nn.now;
+    var sub = now ? now.title : (nn ? (catName(ch) || 'Sem programação') : '');
+    return '<div class="card' + (opts.size ? ' ' + opts.size : '') + (sel ? ' sel' : '') + '">' +
+      '<div class="thumb">' + logoHTML(ch) + '<span class="num">' + ch._n + '</span>' +
+      (isFav(ch) ? '<span class="fv">' + icon('heart') + '</span>' : '') +
+      (playing ? '<span class="onair">A ver</span>' : '') +
+      (now ? '<span class="pb"><i style="width:' + progress(now).toFixed(1) + '%"></i></span>' : '') + '</div>' +
+      '<div class="meta"><div class="t">' + esc(ch._name) + '</div>' +
+      (opts.sub === false ? '' : '<div class="s">' + esc(sub) + '</div>') + '</div></div>';
   }
 
-  // ---------- faixa de zapping ----------
+  // ---------- barra de informação / zapping ----------
   var zapSel = 0;
   function showZap(d) {
     if (!cur) return;
@@ -317,8 +392,8 @@
       zapSel = Math.max(0, indexOfId(playList, cur._id));
     }
     mode = 'zap';
-    if (d) zapSel = (zapSel + d + playList.length) % playList.length;
-    show('zap', true); show('statusPill', true);
+    if (d && playList.length) zapSel = (zapSel + d + playList.length) % playList.length;
+    show('zap', true);
     renderZap();
     armZapTimer();
   }
@@ -331,104 +406,191 @@
   var lastError = '';
   function renderZap() {
     var ch = playList[zapSel]; if (!ch) return;
-    var nn = nowNext(ch);
-    $('zInfo').innerHTML = '<b>' + ch._n + '</b>' + esc(ch._name) +
-      (nn && nn.next ? '<span style="color:#777">  ·  A seguir ' + hhmm(nn.next.start) + ' ' + esc(nn.next.title) + '</span>' : '') +
-      (lastError && cur && ch._id === cur._id ? '<span class="err">' + esc(lastError) + '</span>' : '');
+    var isCur = cur && ch._id === cur._id;
+    var nn = nowNext(ch), now = nn && nn.now, next = nn && nn.next;
+    $('zLogo').innerHTML = logoHTML(ch);
+    $('zNum').textContent = ch._n;
+    $('zName').textContent = ch._name;
+    $('zState').innerHTML = (isFav(ch) ? '<span class="tag" style="color:var(--fav);padding:0">' + icon('heart').replace('<svg', '<svg style="width:34px;height:34px"') + '</span>' : '') +
+      (isCur ? (lastError ? '<span class="tag err">Sem sinal</span>' : '<span class="tag live">A ver</span>') : '<span class="tag go">OK para ver</span>');
+    var zn = $('zNow');
+    zn.className = 'z-now';
+    if (isCur && lastError) {
+      zn.className = 'z-now err';
+      zn.innerHTML = icon('warn') + '<span>' + esc(lastError) + ' · carrega OK para tentar outra vez</span>';
+    } else if (now) {
+      zn.innerHTML = '<span class="lbl">Agora</span><span class="t">' + esc(now.title) + '</span>' +
+        '<span class="tm">' + hhmm(now.start) + ' – ' + hhmm(now.end) + '</span>' +
+        '<span class="pbar"><i style="width:' + progress(now).toFixed(1) + '%"></i></span><span class="rm">' + remaining(now) + '</span>';
+    } else {
+      zn.innerHTML = '<span class="muted">' + (nn ? 'Sem informação de programação' : 'A carregar programação…') + '</span>';
+    }
+    $('zNext').innerHTML = next ? '<span class="lbl">A seguir</span>' + hhmm(next.start) + '  ' + esc(next.title) : '';
     var c = categories[playCat];
     $('zCat').textContent = c && c.category_id !== '__all' ? c.category_name : (catName(ch) || 'Todos os canais');
-    var n = playList.length, html = '', items = [];
-    var count = Math.min(n, 6);
-    for (var k = -1; k < count - 1; k++) {
+    $('zDate').textContent = dateLabel();
+
+    // faixa com canais vizinhos, o escolhido ao centro
+    var n = playList.length, html = '', items = [], count = Math.min(n, 7), half = Math.floor((count - 1) / 2);
+    for (var k = -half; k < count - half; k++) {
       var i = ((zapSel + k) % n + n) % n;
-      if (n < 3 && k === -1) continue;
       items.push(playList[i]);
-      html += cardHTML(playList[i], i === zapSel, { label: true });
+      html += cardHTML(playList[i], k === 0, { size: 'xs', sub: false });
     }
     $('zRow').innerHTML = html;
-    updatePill();
+    $('zHints').innerHTML = hints([['lr', 'Mudar canal'], ['ok', isCur ? (lastError ? 'Tentar outra vez' : 'Fechar') : 'Ver canal'],
+      ['up', 'Guia TV'], ['down', 'Lista'], ['green', 'Menu'], ['blue', isFav(ch) ? 'Tirar dos favoritos' : 'Favorito']]);
+    updateClock();
     loadEpgFor(items, function () { if (mode === 'zap') renderZap(); });
   }
 
-  // ---------- lista rápida ----------
-  var listCat = 0, listItems = [], listSel = 0;
+  // ---------- lista de canais (duas colunas) ----------
+  var L = { cat: 0, items: [], sel: 0, focus: 'chans' };
   function openList() {
     closeOverlays();
     mode = 'list';
+    L.focus = 'chans';
     setListCat(playCat);
     show('list', true);
     renderList();
   }
 
   function setListCat(ci) {
-    listCat = (ci + categories.length) % categories.length;
-    listItems = itemsOf(listCat);
-    var i = cur ? indexOfId(listItems, cur._id) : -1;
-    listSel = i >= 0 ? i : 0;
+    L.cat = (ci + categories.length) % categories.length;
+    L.items = itemsOf(L.cat);
+    var i = cur ? indexOfId(L.items, cur._id) : -1;
+    L.sel = i >= 0 ? i : 0;
   }
 
   function renderList() {
-    var c = categories[listCat];
-    $('lCat').textContent = c.category_name;
-    $('lCount').textContent = listItems.length ? (listSel + 1) + ' de ' + listItems.length + ' canais'
-      : (c.category_id === '__fav' ? 'Sem favoritos — carrega no botão azul num canal' : 'Sem canais');
-    var start = Math.max(0, Math.min(listSel - Math.floor(LIST_ROWS / 2), listItems.length - LIST_ROWS));
-    var html = '', vis = listItems.slice(start, start + LIST_ROWS);
-    vis.forEach(function (ch, j) {
-      var i = start + j, nn = nowNext(ch), now = nn && nn.now;
-      html += '<li class="' + (i === listSel ? 'sel' : '') + '"><span class="n">' + ch._n + '</span>' +
-        '<span class="lg">' + (ch.stream_icon ? '<img src="' + esc(ch.stream_icon) + '" onerror="this.parentNode.textContent=\'' +
-          esc(initials(ch.name)) + '\'">' : esc(initials(ch.name))) + '</span>' +
-        '<span class="tx"><div class="nm">' + esc(ch._name) + '</div>' +
-        '<div class="pg">' + (now ? hhmm(now.start) + '  ' + esc(now.title) : (nn ? '' : '…')) + '</div>' +
-        (now ? '<div class="pb"><i style="width:' + progress(now).toFixed(1) + '%"></i></div>' : '') +
-        '</span>' + (isFav(ch) ? '<span class="st">♥</span>' : '') + (cur && cur._id === ch._id ? '<span class="live"></span>' : '') + '</li>';
+    $('list').className = 'f-' + L.focus;
+    // temáticas
+    var cs = clamp(L.cat - Math.floor(CAT_ROWS / 2), 0, Math.max(0, categories.length - CAT_ROWS)), ch = '';
+    for (var ci = cs; ci < Math.min(categories.length, cs + CAT_ROWS); ci++) {
+      ch += '<li class="' + (ci === L.cat ? 'cur' + (L.focus === 'cats' ? ' sel' : '') : '') + '"><span class="nm">' +
+        esc(categories[ci].category_name) + '</span><span class="c">' + countOf(ci) + '</span></li>';
+    }
+    $('lCats').innerHTML = ch;
+    // canais
+    var c = categories[L.cat];
+    $('lCount').textContent = c.category_name + (L.items.length ? ' · ' + (L.sel + 1) + ' de ' + L.items.length : '');
+    var start = clamp(L.sel - Math.floor(LIST_ROWS / 2), 0, Math.max(0, L.items.length - LIST_ROWS));
+    var html = '', vis = L.items.slice(start, start + LIST_ROWS);
+    vis.forEach(function (s, j) {
+      var i = start + j, nn = nowNext(s), now = nn && nn.now;
+      html += '<li class="' + (i === L.sel && L.focus === 'chans' ? 'sel' : '') + '"><span class="n">' + s._n + '</span>' +
+        '<span class="lg">' + logoHTML(s) + '</span>' +
+        '<span class="tx"><div class="nm">' + esc(s._name) + '</div>' +
+        '<div class="pg">' + (now ? hhmm(now.start) + '  ' + esc(now.title) : (nn ? 'Sem programação' : '')) + '</div>' +
+        (now ? '<div class="pbar"><i style="width:' + progress(now).toFixed(1) + '%"></i></div>' : '') +
+        '</span>' + (isFav(s) ? '<span class="st">' + icon('heart') + '</span>' : '') +
+        (cur && cur._id === s._id ? '<span class="onair">A ver</span>' : '') + '</li>';
     });
-    $('chans').innerHTML = html;
+    if (!L.items.length) html = '<li class="l-empty">' + (c.category_id === '__fav'
+      ? 'Ainda não tens favoritos.<br>Num canal, carrega no botão azul para o juntar aqui.' : 'Esta temática não tem canais.') + '</li>';
+    $('lChans').innerHTML = html;
+    $('lHints').innerHTML = L.focus === 'cats'
+      ? hints([['ud', 'Temática'], ['right', 'Canais'], ['back', 'Fechar']])
+      : hints([['ud', 'Canal'], ['left', 'Temáticas'], ['ok', 'Ver'], ['ch', 'Página'], ['blue', 'Favorito'], ['back', 'Fechar']]);
     loadEpgFor(vis, function () { if (mode === 'list') renderList(); });
   }
 
-  // ---------- menu / início ----------
+  function listKey(k) {
+    if (L.focus === 'cats') {
+      switch (k) {
+        case K.UP: case K.DOWN:
+          setListCat(L.cat + (k === K.UP ? -1 : 1)); renderList(); replay($('lChans'), 'swap'); return;
+        case K.RIGHT: case K.ENTER: if (L.items.length) L.focus = 'chans'; break;
+        case K.BACK: case K.ESC: case K.BACKSPACE: closeOverlays(); return;
+        default: return false;
+      }
+      renderList(); return;
+    }
+    var n = L.items.length;
+    switch (k) {
+      case K.UP: if (n) L.sel = (L.sel - 1 + n) % n; break;
+      case K.DOWN: if (n) L.sel = (L.sel + 1) % n; break;
+      case K.CH_UP: case K.PAGE_UP: L.sel = Math.max(0, L.sel - LIST_ROWS); break;
+      case K.CH_DOWN: case K.PAGE_DOWN: L.sel = Math.min(Math.max(0, n - 1), L.sel + LIST_ROWS); break;
+      case K.LEFT: L.focus = 'cats'; break;
+      case K.ENTER: {
+        var c2 = L.items[L.sel];
+        if (!c2) return;
+        closeOverlays();
+        if (!cur || c2._id !== cur._id) playChannel(c2, L.cat);
+        showZap();
+        return;
+      }
+      case K.BLUE: case K.B:
+        toggleFav(L.items[L.sel]);
+        if (categories[L.cat].category_id === '__fav') { L.items = itemsOf(L.cat); L.sel = clamp(L.sel, 0, Math.max(0, L.items.length - 1)); }
+        break;
+      case K.BACK: case K.ESC: case K.BACKSPACE: closeOverlays(); return;
+      default: return false;
+    }
+    renderList();
+  }
+
+  // ---------- menu ----------
   var NAV = [
-    { id: 'fav', icon: 'heart' }, { id: 'home', label: 'Para Si' }, { id: 'explore', label: 'Explorar' },
-    { id: 'tv', label: 'TV' }, { id: 'settings', icon: 'gear' }, { id: 'search', icon: 'search' }
+    { id: 'search', icon: 'search', label: 'Pesquisar' },
+    { id: 'home', icon: 'home', label: 'Para si' },
+    { id: 'guide', icon: 'guide', label: 'Guia TV' },
+    { id: 'explore', icon: 'apps', label: 'Explorar' },
+    { id: 'fav', icon: 'heart', label: 'Favoritos' },
+    { id: 'settings', icon: 'gear', label: 'Definições' }
   ];
-  var home = { tab: 'home', focus: 'nav', navSel: 1, rows: [], rowSel: 0, setSel: 0, query: '' };
+  var home = { tab: 'home', focus: 'nav', navSel: 1, rows: [], rowSel: 0, setSel: 0, query: '', kr: 0, ki: 0, mem: {} };
+  var G = { list: [], sel: 0, pi: 0, t: 0, cat: 0 };   // estado do guia
 
   function navIndex(id) { for (var i = 0; i < NAV.length; i++) if (NAV[i].id === id) return i; return 1; }
 
-  function openHome(tab) {
+  function openHome(tab, toNav) {
     closeOverlays();
     lastTab = null;
-    $('rows').classList.remove('swap');
+    home.mem = {};
     mode = 'home';
-    show('home', true); show('statusPill', true);
-    setTab(tab || 'home', true);
+    show('home', true);
+    setTab(tab || 'home', !toNav);
   }
 
-  function setTab(tab, focusContent) {
+  function setTab(tab, enter) {
+    if (home.tab !== tab && (home.tab === 'home' || home.tab === 'explore')) home.mem[home.tab] = { rows: home.rows, rowSel: home.rowSel };
     home.tab = tab;
     home.navSel = navIndex(tab);
-    home.rows = buildRows(tab);
-    home.rowSel = 0;
+    var m = home.mem[tab];
+    if (m) { home.rows = m.rows; home.rowSel = m.rowSel; }
+    else { home.rows = buildRows(tab); home.rowSel = 0; }
+    if (tab === 'guide') initGuide();
     home.setSel = 0;
-    if (focusContent && tab !== 'settings' && tab !== 'search' && home.rows.length) home.focus = 'rows';
-    else home.focus = 'nav';
+    home.focus = enter ? contentFocus(tab) : 'nav';
     renderHome();
+  }
+
+  function contentFocus(tab) {
+    if (tab === 'search') return 'kb';
+    if (tab === 'settings') return 'settings';
+    if (tab === 'guide') return G.list.length ? 'guide' : 'nav';
+    return home.rows.length ? 'rows' : 'nav';
   }
 
   function row(title, items, selId) {
     var sel = selId ? indexOfId(items, selId) : -1;
     return { title: title, items: items, sel: sel >= 0 ? sel : 0 };
   }
+  function gridRows(title, items, per) {
+    var out = [];
+    for (var i = 0; i < items.length; i += per) out.push({ title: i ? '' : title, count: items.length, items: items.slice(i, i + per), sel: 0, grid: true });
+    return out;
+  }
 
   function buildRows(tab) {
     var r = [], curId = cur && cur._id;
     if (tab === 'home') {
       var favCh = favs.map(function (id) { return byId[id]; }).filter(Boolean);
-      var rec = recents.map(function (id) { return byId[id]; }).filter(Boolean);
-      if (favCh.length) r.push(row('Os Meus Canais', favCh, curId));
-      if (rec.length) r.push(row('Vistos recentemente', rec, null));
+      var rec = recents.map(function (id) { return byId[id]; }).filter(function (c) { return c && c._id !== curId; });
+      if (rec.length) r.push(row('Continuar a ver', rec, null));
+      if (favCh.length) r.push(row('Os meus favoritos', favCh, curId));
       if (cur && cur.category_id) {
         var same = allStreams.filter(function (s) { return s.category_id === cur.category_id; });
         if (same.length > 1) r.push(row('Mais em ' + (catName(cur) || 'esta temática'), same, curId));
@@ -436,171 +598,350 @@
       r.push(row('Todos os canais', allStreams, curId));
     } else if (tab === 'explore') {
       realCats.forEach(function (c) {
-        var items = allStreams.filter(function (s) { return s.category_id === c.category_id; });
-        r.push(row(c.category_name, items, curId));
+        r.push(row(c.category_name, allStreams.filter(function (s) { return s.category_id === c.category_id; }), curId));
       });
     } else if (tab === 'fav') {
-      var f = favs.map(function (id) { return byId[id]; }).filter(Boolean);
-      if (f.length) r.push(row('Favoritos', f, curId));
+      r = gridRows('', favs.map(function (id) { return byId[id]; }).filter(Boolean), 4);
     } else if (tab === 'search') {
       var q = fold(home.query).trim();
       if (q) {
         var res = allStreams.filter(function (s) { return s._f.indexOf(q) >= 0 || String(s._n) === q; });
-        if (res.length) r.push(row('Resultados para "' + home.query + '"', res.slice(0, 200), null));
+        res.sort(function (a, b) { return (a._f.indexOf(q) === 0 ? 0 : 1) - (b._f.indexOf(q) === 0 ? 0 : 1); });
+        r = gridRows(res.length + ' resultado' + (res.length === 1 ? '' : 's'), res.slice(0, 120), 3);
+      } else {
+        var rc = recents.map(function (id) { return byId[id]; }).filter(Boolean).slice(0, 9);
+        r = gridRows('Vistos recentemente', rc, 3);
       }
     }
     return r;
   }
 
   function renderNav() {
-    $('nav').innerHTML = NAV.map(function (n, i) {
-      var cls = 'ni' + (n.icon ? ' icon' : '') + (n.id === home.tab ? ' on' : '') +
-        (home.focus === 'nav' && i === home.navSel ? ' foc' : '');
-      return '<div class="' + cls + '">' + (n.icon ? icon(n.icon) : esc(n.label)) + '</div>';
+    $('railItems').innerHTML = NAV.map(function (n, i) {
+      var cls = 'ni' + (n.id === home.tab ? ' on' : '') + (home.focus === 'nav' && i === home.navSel ? ' foc' : '');
+      return '<div class="' + cls + '">' + icon(n.icon) + '<span class="lb">' + esc(n.label) + '</span></div>';
     }).join('');
   }
 
   var lastTab = null;
   function renderHome() {
+    var tab = home.tab, f = home.focus;
+    var heroOn = tab === 'home' && cur && (f === 'nav' || home.rowSel === 0);
+    $('home').className = 't-' + tab + (f === 'nav' ? ' nav-open' : '') + (tab === 'home' && !heroOn ? ' scrolled' : '');
     renderNav();
-    var tab = home.tab;
-    $('home').classList.toggle('dense', tab !== 'home');
-    // hero (Para Si)
-    var heroOn = tab === 'home' && cur && (home.focus === 'nav' || home.rowSel === 0);
+    $('hTitle').textContent = NAV[navIndex(tab)].label;
+    $('hNow').innerHTML = cur ? 'A ver <b>' + cur._n + ' · ' + esc(cur._name) + '</b>' : '';
+
     show('hero', heroOn);
-    if (heroOn) {
-      var nn = nowNext(cur), now = nn && nn.now;
-      $('heroCh').textContent = cur._n + '  ' + cur._name;
-      $('heroTitle').textContent = now ? now.title : cur._name;
-      $('heroSub').textContent = now ? hhmm(now.start) + ' – ' + hhmm(now.end) + ' · ' + remaining(now) : (catName(cur) || '');
-      if (!nn) getEpg(cur).then(function () { if (mode === 'home') softRedraw(renderHome); });
-    }
-    // pesquisa
-    show('searchBox', tab === 'search');
-    $('searchBox').classList.toggle('foc', tab === 'search' && home.focus === 'input');
-    // definições
+    if (heroOn) renderHero();
+    show('search', tab === 'search');
+    if (tab === 'search') renderSearch();
+    show('guide', tab === 'guide');
+    if (tab === 'guide') renderGuide();
     show('settings', tab === 'settings');
     if (tab === 'settings') renderSettings();
-    // linhas
-    var top = tab === 'home' ? (heroOn ? 520 : 200) : (tab === 'search' ? 340 : 200);
-    $('rows').style.top = top + 'px';
-    var html = '', epgList = [];
-    var firstRow = tab === 'home' && heroOn ? 0 : home.rowSel;
-    if (home.focus === 'nav') firstRow = 0;
-    var maxRows = Math.ceil((1080 - top) / 320);
-    for (var ri = firstRow; ri < Math.min(home.rows.length, firstRow + maxRows); ri++) {
-      var R = home.rows[ri], focusedRow = home.focus === 'rows' && ri === home.rowSel;
-      var start = Math.max(0, R.sel - 1), end = Math.min(R.items.length, start + 8);
-      html += '<div class="row' + (focusedRow ? ' focus' : (home.focus !== 'rows' ? '' : ' dim')) + '"><div class="row-t">' + esc(R.title) +
-        '<span class="rc">' + R.items.length + '</span></div><div class="row-c">';
+
+    var rowsOn = tab === 'home' || tab === 'explore' || tab === 'fav' || (tab === 'search' && home.rows.length);
+    show('rows', rowsOn);
+    if (rowsOn) renderRows(heroOn ? 560 : 160);
+
+    var em = '';
+    if (tab === 'fav' && !home.rows.length) em = emptyHTML('heart', 'Ainda sem favoritos',
+      'Num canal, na barra de informação ou na lista, carrega no <span class="key dot blue"></span> botão azul para o guardar aqui.');
+    if (tab === 'search' && !home.rows.length && home.query) em = emptyHTML('search', 'Sem resultados',
+      'Nenhum canal com “' + esc(home.query) + '”. Experimenta outro nome ou o número do canal.');
+    $('empty').innerHTML = em; show('empty', !!em);
+    $('empty').style.left = tab === 'search' ? '640px' : '';
+    $('empty').style.width = tab === 'search' ? '1000px' : '';
+
+    if (tab !== lastTab) {
+      if (lastTab !== null) ['rows', 'guide', 'settings', 'search', 'hero', 'empty'].forEach(function (id) { replay($(id), 'swap'); });
+      lastTab = tab;
+    }
+    updateClock();
+  }
+  function emptyHTML(ic, t, s) {
+    return '<div class="em-ic">' + icon(ic) + '</div><div class="em-t">' + esc(t) + '</div><div class="em-s">' + s + '</div>';
+  }
+
+  function renderHero() {
+    var nn = nowNext(cur), now = nn && nn.now, next = nn && nn.next;
+    $('hero').innerHTML = '<div class="hr-lbl"><span class="tag live">Em direto</span><span>' + cur._n + ' · ' + esc(cur._name) + '</span></div>' +
+      '<div class="hr-t">' + esc(now ? now.title : cur._name) + '</div>' +
+      '<div class="hr-meta">' + (now ? '<span>' + hhmm(now.start) + ' – ' + hhmm(now.end) + '</span><span class="pbar"><i style="width:' +
+        progress(now).toFixed(1) + '%"></i></span><span>' + remaining(now) + '</span>' : '<span>' + esc(catName(cur) || 'A ver agora') + '</span>') +
+      (next ? '<span class="nx">·  A seguir ' + hhmm(next.start) + ' ' + esc(next.title) + '</span>' : '') + '</div>' +
+      (now && now.desc ? '<div class="hr-d">' + esc(now.desc) + '</div>' : '');
+    if (!nn) getEpg(cur).then(function () { if (mode === 'home') softRedraw(renderHome); });
+  }
+
+  // linhas de cartões; a linha com foco fica sempre no topo (padrão Google TV)
+  function renderRows(top) {
+    var tab = home.tab, el = $('rows');
+    el.style.top = (top - 16) + 'px';
+    var html = '', epgList = [], focusRows = home.focus === 'rows';
+    var grid = home.rows[0] && home.rows[0].grid;
+    var first = focusRows ? (grid ? Math.max(0, home.rowSel - 1) : home.rowSel) : 0;
+    if (tab === 'home' && top > 200) first = 0;
+    var size = tab === 'search' ? 'sm' : '', cw = size === 'sm' ? 332 : 380;
+    var vis = Math.floor((tab === 'search' ? 1000 : 1600) / cw);
+    var maxRows = Math.ceil((1080 - top) / (size ? 280 : 300)) + 1;
+    for (var ri = first; ri < Math.min(home.rows.length, first + maxRows); ri++) {
+      var R = home.rows[ri], fr = focusRows && ri === home.rowSel;
+      var start = R.grid ? 0 : clamp(R.sel - 1, 0, Math.max(0, R.items.length - vis));
+      var end = Math.min(R.items.length, start + vis + 1);
+      html += '<div class="row' + (fr ? ' focus' : '') + (R.grid ? ' grid' : '') + '"><div class="row-t">' +
+        (R.title ? esc(R.title) + (R.grid ? '' : '<span class="rc">' + R.items.length + '</span>') : '') + '</div><div class="row-c">';
       for (var i = start; i < end; i++) {
-        html += cardHTML(R.items[i], focusedRow && i === R.sel);
-        if (i < start + 4) epgList.push(R.items[i]);
+        html += cardHTML(R.items[i], fr && i === R.sel, { size: size });
+        if (ri - first < 3) epgList.push(R.items[i]);
       }
       html += '</div></div>';
     }
-    $('rows').innerHTML = tab === 'settings' ? '' : html;
-    if (tab !== lastTab) { if (lastTab !== null) replay($('rows'), 'swap'); lastTab = tab; }
-    var emptyMsg = '';
-    if (!home.rows.length && tab === 'fav') emptyMsg = 'Ainda não tens favoritos.<br>Na emissão ou numa lista, carrega no botão azul para adicionar um canal.';
-    if (!home.rows.length && tab === 'search') emptyMsg = home.query ? 'Nenhum canal encontrado.' : 'Escreve o nome ou o número de um canal.';
-    if (tab === 'search' && !home.rows.length) $('empty').style.top = '360px'; else $('empty').style.top = '';
-    $('empty').innerHTML = emptyMsg; show('empty', !!emptyMsg);
-    updatePill();
+    el.innerHTML = html;
     loadEpgFor(epgList, function () { if (mode === 'home') renderHome(); });
   }
 
-  // definições
+  // ---------- pesquisa (teclado no ecrã) ----------
+  var KB = (function () {
+    var rows = ['abcdef', 'ghijkl', 'mnopqr', 'stuvwx', 'yz0123', '456789'].map(function (r) {
+      return r.split('').map(function (ch, i) { return { k: ch, c: i, w: 1 }; });
+    });
+    rows.push([{ k: 'space', c: 0, w: 2 }, { k: 'del', c: 2, w: 2 }, { k: 'clear', c: 4, w: 2 }]);
+    return rows;
+  })();
+  var KB_LABEL = { space: 'Espaço', del: 'Apagar', clear: 'Limpar' };
+
+  function renderSearch() {
+    $('sQuery').innerHTML = icon('search') + (home.query ? '<span>' + esc(home.query) + '</span>' : '<span class="ph">Nome ou número do canal</span>') +
+      (home.focus === 'kb' ? '<span class="caret"></span>' : '');
+    $('kb').innerHTML = KB.map(function (r, ri) {
+      return '<div class="kb-row">' + r.map(function (key, i) {
+        var sel = home.focus === 'kb' && ri === home.kr && i === home.ki;
+        return '<div class="key-b' + (key.w > 1 ? ' w2' : '') + (sel ? ' sel' : '') + '">' +
+          (key.w > 1 ? icon(key.k) + '<span>' + KB_LABEL[key.k] + '</span>' : key.k) + '</div>';
+      }).join('') + '</div>';
+    }).join('');
+  }
+
+  function kbKey(k) {
+    var r = KB[home.kr], key = r[home.ki];
+    if (k === K.LEFT) { if (home.ki > 0) home.ki--; else home.focus = 'nav'; }
+    else if (k === K.RIGHT) { if (home.ki < r.length - 1) home.ki++; else if (home.rows.length) { home.focus = 'rows'; home.rowSel = 0; home.rows[0].sel = 0; } }
+    else if (k === K.UP || k === K.DOWN) {
+      var nr = home.kr + (k === K.UP ? -1 : 1);
+      if (nr < 0 || nr >= KB.length) return;
+      var center = key.c + (key.w - 1) / 2;
+      home.kr = nr;
+      for (var i = 0; i < KB[nr].length; i++) if (KB[nr][i].c <= center && center < KB[nr][i].c + KB[nr][i].w) { home.ki = i; break; }
+    } else if (k === K.ENTER) {
+      if (key.k === 'space') typeQuery(' ');
+      else if (key.k === 'del') typeQuery(null);
+      else if (key.k === 'clear') { home.query = ''; refreshSearch(); }
+      else typeQuery(key.k);
+      return;
+    } else if (k === K.BACK || k === K.ESC || k === K.BACKSPACE) {
+      if (home.query && k !== K.BACK) { typeQuery(null); return; }
+      home.focus = 'nav';
+    } else return false;
+    renderHome();
+  }
+  function typeQuery(ch) {
+    if (ch === null) home.query = home.query.slice(0, -1);
+    else if (home.query.length < 30 && !(ch === ' ' && (!home.query || / $/.test(home.query)))) home.query += ch;
+    refreshSearch();
+  }
+  function refreshSearch() { home.rows = buildRows('search'); home.rowSel = 0; renderHome(); }
+
+  // ---------- guia TV (EPG em grelha) ----------
+  function initGuide() {
+    G.cat = playCat;
+    G.list = playList.length ? playList : allStreams;
+    G.sel = Math.max(0, cur ? indexOfId(G.list, cur._id) : 0);
+    G.t = Date.now();
+    G.pi = -1;
+  }
+  function guideStart() { var h = 30 * 60000, now = Date.now(); return Math.floor(now / h) * h; }
+  // programas visíveis de um canal na janela (ou um bloco "sem informação")
+  function guideProgs(ch, w0, w1) {
+    var c = epgCache[ch.stream_id], out = [];
+    if (c) c.list.forEach(function (p) { if (p.end > w0 && p.start < w1) out.push(p); });
+    if (!out.length) out.push({ none: true, loading: !c, title: c ? 'Sem informação de programação' : 'A carregar…', start: w0, end: w1 });
+    return out;
+  }
+  function progAt(list, t) {
+    for (var i = 0; i < list.length; i++) if (list[i].start <= t && t < list[i].end) return i;
+    return t < list[0].start ? 0 : list.length - 1;
+  }
+
+  function renderGuide() {
+    var w0 = guideStart(), w1 = w0 + GUIDE_SPAN, px = GUIDE_W / GUIDE_SPAN, now = Date.now();
+    var n = G.list.length, start = clamp(G.sel - 1, 0, Math.max(0, n - GUIDE_ROWS));
+    var focus = home.focus === 'guide', rowsHtml = '', vis = [];
+    var selProg = null, selCh = G.list[G.sel];
+    for (var i = start; i < Math.min(n, start + GUIDE_ROWS); i++) {
+      var ch = G.list[i], progs = guideProgs(ch, w0, w1), isSel = i === G.sel;
+      vis.push(ch);
+      if (isSel) {
+        if (G.pi < 0 || G.pi >= progs.length) G.pi = progAt(progs, Math.max(G.t, now));
+        selProg = progs[G.pi];
+      }
+      var ph = progs.map(function (p, pi) {
+        var l = Math.max(0, (p.start - w0) * px), r = Math.min(GUIDE_W, (p.end - w0) * px), wd = r - l - 6;
+        if (wd < 20 && !(focus && isSel && pi === G.pi)) return '';
+        wd = Math.max(20, wd);
+        var cls = 'prog' + (p.none ? ' none' : '') + (!p.none && p.start <= now && now < p.end ? ' now' : '') + (focus && isSel && pi === G.pi ? ' sel' : '');
+        return '<div class="' + cls + '" style="left:' + l.toFixed(0) + 'px;width:' + wd.toFixed(0) + 'px"><div class="pt">' + esc(p.title) + '</div>' +
+          (!p.none && wd > 150 ? '<div class="ps">' + hhmm(p.start) + ' – ' + hhmm(p.end) + '</div>' : '') + '</div>';
+      }).join('');
+      rowsHtml += '<div class="g-row' + (isSel ? ' focus' : '') + (cur && cur._id === ch._id ? ' cur' : '') + '"><div class="g-chan"><span class="n">' + ch._n + '</span>' +
+        '<span class="lg">' + logoHTML(ch) + '</span><span class="nm">' + esc(ch._name) + '</span></div><div class="g-tl">' + ph + '</div></div>';
+    }
+    var times = '';
+    for (var t = w0; t < w1; t += 30 * 60000) times += '<span style="left:' + ((t - w0) * px).toFixed(0) + 'px">' + hhmm(t) + '</span>';
+    var nowX = 360 + (now - w0) * px;
+    var info = '';
+    if (selCh) {
+      var p = selProg || {};
+      var c = categories[G.cat];
+      info = '<div class="g-ch">' + selCh._n + ' · ' + esc(selCh._name) +
+        (c ? '<span class="chip">' + esc(c.category_name) + '</span>' : '') +
+        (!p.none && p.start <= now && now < p.end ? '<span class="tag live">Agora</span>' : '') + '</div>' +
+        '<div class="g-t">' + esc(p.none ? selCh._name : p.title) + '</div>' +
+        '<div class="g-m">' + (p.none ? esc(p.title) : hhmm(p.start) + ' – ' + hhmm(p.end) + '  ·  ' + dur(p.end - p.start) +
+          (p.start <= now && now < p.end ? '  ·  ' + remaining(p) : (p.start > now ? '  ·  começa daqui a ' + dur(p.start - now) : ''))) + '</div>' +
+        (p.desc ? '<div class="g-d">' + esc(p.desc) + '</div>' : '');
+    }
+    $('guide').innerHTML = '<div class="g-info">' + info + '</div><div class="g-grid"><div class="g-times">' + times + '</div>' +
+      rowsHtml + '<div class="g-nowline" style="left:' + nowX.toFixed(0) + 'px;top:50px"></div></div>' +
+      '<div class="hints" style="position:absolute;bottom:' + 54 + 'px;left:0">' +
+      hints([['ud', 'Canal'], ['lr', 'Programa'], ['ok', 'Ver canal'], ['ch', 'Página'], ['back', 'Menu']]) + '</div>';
+    loadEpgFor(vis, function () { if (mode === 'home' && home.tab === 'guide') renderHome(); });
+  }
+
+  function guideKey(k) {
+    var n = G.list.length, w0 = guideStart(), w1 = w0 + GUIDE_SPAN, ch = G.list[G.sel];
+    var progs = ch ? guideProgs(ch, w0, w1) : [];
+    var cp = progs[G.pi] || progs[0];
+    function moveRow(d) {
+      var t = cp ? Math.max(cp.start, Date.now(), w0) : Date.now();
+      G.sel = clamp(G.sel + d, 0, n - 1); G.t = t; G.pi = -1;
+    }
+    switch (k) {
+      case K.UP: if (G.sel > 0) moveRow(-1); break;
+      case K.DOWN: if (G.sel < n - 1) moveRow(1); break;
+      case K.CH_UP: case K.PAGE_UP: moveRow(-GUIDE_ROWS); break;
+      case K.CH_DOWN: case K.PAGE_DOWN: moveRow(GUIDE_ROWS); break;
+      case K.LEFT: if (G.pi > 0) { G.pi--; G.t = progs[G.pi].start; } else home.focus = 'nav'; break;
+      case K.RIGHT: if (G.pi < progs.length - 1) { G.pi++; G.t = progs[G.pi].start; } break;
+      case K.ENTER:
+        if (!ch) return;
+        closeOverlays();
+        if (!cur || cur._id !== ch._id) playChannel(ch, G.cat);
+        showZap();
+        return;
+      case K.BLUE: case K.B: toggleFav(ch); break;
+      case K.BACK: case K.ESC: case K.BACKSPACE: home.focus = 'nav'; break;
+      default: return false;
+    }
+    renderHome();
+  }
+
+  // ---------- definições ----------
+  var logoutArmed = 0;
   function settingsItems() {
     return [
-      { id: 'format', icon: 'tune', label: 'Formato', value: cfg.format === 'm3u8' ? 'HLS' : 'TS' },
-      { id: 'reload', icon: 'refresh', label: 'Atualizar canais' },
-      { id: 'clear', icon: 'history', label: 'Limpar recentes' },
-      { id: 'about', icon: 'info', label: 'Sobre', value: 'v' + VERSION },
-      { id: 'logout', icon: 'logout', label: 'Terminar sessão' }
+      { id: 'format', icon: 'tune', label: 'Formato do stream', desc: 'TS é mais compatível; HLS pode ajudar em redes instáveis', value: cfg.format === 'm3u8' ? 'HLS' : 'TS' },
+      { id: 'reload', icon: 'refresh', label: 'Atualizar lista de canais', desc: 'Volta a carregar canais, temáticas e programação' },
+      { id: 'clear', icon: 'history', label: 'Limpar vistos recentemente', desc: recents.length + ' canais no histórico' },
+      { id: 'logout', icon: 'logout', label: 'Terminar sessão', danger: true,
+        desc: Date.now() - logoutArmed < 4000 ? 'Carrega OK outra vez para confirmar' : 'Apaga os dados de acesso desta TV' }
     ];
   }
   function renderSettings() {
     $('setList').innerHTML = settingsItems().map(function (it, i) {
-      return '<li class="' + (home.focus === 'settings' && i === home.setSel ? 'sel' : '') + '">' + icon(it.icon) +
-        '<span>' + esc(it.label) + '</span>' + (it.value ? '<span class="v">' + esc(it.value) + '</span>' : '') + '</li>';
+      return '<li class="set-item' + (it.danger ? ' danger' : '') + (home.focus === 'settings' && i === home.setSel ? ' sel' : '') + '">' + icon(it.icon) +
+        '<div class="tx"><div class="l">' + esc(it.label) + '</div><div class="d">' + esc(it.desc) + '</div></div>' +
+        (it.value ? '<span class="v">' + esc(it.value) + '</span>' : '') + '</li>';
     }).join('');
+    var u = userInfo || {}, exp = u.exp_date ? new Date(+u.exp_date * 1000) : null, host = '';
+    try { host = cfg.server.replace(/^https?:\/\//, ''); } catch (e) {}
+    $('account').innerHTML = '<h3>' + icon('user') + 'Conta</h3><dl>' +
+      '<dt>Utilizador</dt><dd>' + esc(cfg.user) + '</dd>' +
+      '<dt>Servidor</dt><dd>' + esc(host) + '</dd>' +
+      (exp ? '<dt>Válida até</dt><dd>' + exp.getDate() + ' ' + MESES[exp.getMonth()] + ' ' + exp.getFullYear() + '</dd>' : '') +
+      (u.max_connections ? '<dt>Ligações</dt><dd>' + esc((u.active_cons || 0) + ' de ' + u.max_connections) + '</dd>' : '') +
+      '<dt>Canais</dt><dd>' + allStreams.length + ' em ' + realCats.length + ' temáticas</dd>' +
+      '<dt>Leitor</dt><dd>' + esc(lastMethod || '—') + ' · proxy ' + (proxyOK ? 'ativo' : 'inativo') + '</dd>' +
+      (lastErrDetail ? '<dt>Último erro</dt><dd style="white-space:normal;font-size:22px;color:var(--tx2)">' + esc(lastErrDetail) + '</dd>' : '') +
+      '<dt>Versão</dt><dd>' + VERSION + '</dd></dl>';
   }
-  var logoutArmed = 0;
   function runSetting(id) {
     if (id === 'format') {
       cfg.format = cfg.format === 'm3u8' ? 'ts' : 'm3u8'; store(STORE, cfg);
       lastMethod = null; store(STORE + '_method', null);
-      toast('Formato: ' + (cfg.format === 'm3u8' ? 'HLS (m3u8)' : 'TS'));
+      toast('Formato: ' + (cfg.format === 'm3u8' ? 'HLS (m3u8)' : 'TS'), 0, 'tune');
       if (cur) start(cur);
     } else if (id === 'reload') {
-      closeOverlays(); epgCache = {}; loadData();
+      closeOverlays(); epgCache = {}; loadData(); return;
     } else if (id === 'clear') {
-      recents = []; store(STORE + '_recent', recents); toast('Recentes limpos');
-    } else if (id === 'about') {
-      toast('Xtream Player v' + VERSION + ' · leitor: ' + (lastMethod || '—') + ' · proxy: ' + (proxyOK ? 'ativo' : 'inativo'), 5000);
+      recents = []; store(STORE + '_recent', recents); home.mem = {}; toast('Histórico limpo', 0, 'check');
     } else if (id === 'logout') {
       if (Date.now() - logoutArmed < 4000) {
         try { localStorage.removeItem(STORE); } catch (x) {}
-        cur = prev = null;
+        cur = prev = null; userInfo = null;
         showLogin('Sessão terminada.');
         return;
       }
-      logoutArmed = Date.now(); toast('Carrega OK outra vez para terminar sessão');
+      logoutArmed = Date.now();
+      setTimeout(function () { if (mode === 'home' && home.tab === 'settings') renderHome(); }, 4100);
     }
-    renderSettings();
+    renderHome();
   }
+
+  // ---------- teclas do menu ----------
+  function isBack(k) { return k === K.BACK || k === K.ESC || k === K.BACKSPACE; }
 
   function homeKey(k) {
     var f = home.focus;
     if (f === 'nav') {
-      if (k === K.LEFT || k === K.RIGHT) {
-        home.navSel = Math.max(0, Math.min(NAV.length - 1, home.navSel + (k === K.LEFT ? -1 : 1)));
-        var id = NAV[home.navSel].id;
-        if (id !== 'tv') { home.tab = id; home.rows = buildRows(id); home.rowSel = 0; }
+      if (k === K.UP || k === K.DOWN) {
+        var ni = clamp(home.navSel + (k === K.UP ? -1 : 1), 0, NAV.length - 1);
+        if (ni !== home.navSel) setTab(NAV[ni].id, false);
+      } else if (k === K.RIGHT || k === K.ENTER) {
+        home.focus = contentFocus(home.tab);
+        if (home.focus === 'rows' && home.tab === 'home') home.rowSel = 0;
         renderHome();
-      } else if (k === K.DOWN || k === K.ENTER) {
-        var t = NAV[home.navSel].id;
-        if (t === 'tv') { closeOverlays(); showZap(); return; }
-        if (t === 'settings') { home.focus = 'settings'; home.setSel = 0; }
-        else if (t === 'search') { home.focus = 'input'; if (k === K.ENTER) $('searchInput').focus(); }
-        else if (home.rows.length) home.focus = 'rows';
-        renderHome();
-      } else if (k === K.BACK || k === K.ESC || k === K.BACKSPACE || k === K.UP) {
-        if (k !== K.UP) { closeOverlays(); showZap(); }
-      }
+      } else if (isBack(k)) closeOverlays();
       return;
     }
+    if (f === 'kb') { kbKey(k); return; }
+    if (f === 'guide') { guideKey(k); return; }
     if (f === 'settings') {
       var n = settingsItems().length;
-      if (k === K.UP) { if (home.setSel === 0) home.focus = 'nav'; else home.setSel--; }
+      if (k === K.UP) home.setSel = Math.max(0, home.setSel - 1);
       else if (k === K.DOWN) home.setSel = Math.min(n - 1, home.setSel + 1);
-      else if (k === K.ENTER) { runSetting(settingsItems()[home.setSel].id); if (mode !== 'home') return; }
-      else if (k === K.BACK || k === K.ESC || k === K.BACKSPACE || k === K.LEFT) home.focus = 'nav';
+      else if (k === K.ENTER) { runSetting(settingsItems()[home.setSel].id); return; }
+      else if (k === K.LEFT || isBack(k)) home.focus = 'nav';
+      else return;
       renderHome();
       return;
     }
-    if (f === 'input') {
-      if (k === K.UP || k === K.BACK || k === K.ESC) home.focus = 'nav';
-      else if (k === K.ENTER) { $('searchInput').focus(); return; }
-      else if (k === K.DOWN && home.rows.length) home.focus = 'rows';
-      renderHome();
-      return;
-    }
-    // linhas
+    // linhas de cartões
     var R = home.rows[home.rowSel];
+    if (!R) { home.focus = 'nav'; renderHome(); return; }
     switch (k) {
-      case K.LEFT: if (R) R.sel = Math.max(0, R.sel - 1); break;
-      case K.RIGHT: if (R) R.sel = Math.min(R.items.length - 1, R.sel + 1); break;
-      case K.UP:
-        if (home.rowSel > 0) home.rowSel--;
-        else home.focus = home.tab === 'search' ? 'input' : 'nav';
+      case K.LEFT:
+        if (R.sel > 0) R.sel--;
+        else home.focus = home.tab === 'search' ? 'kb' : 'nav';
         break;
-      case K.DOWN: if (home.rowSel < home.rows.length - 1) home.rowSel++; break;
-      case K.CH_UP: case K.PAGE_UP: if (R) R.sel = Math.max(0, R.sel - 6); break;
-      case K.CH_DOWN: case K.PAGE_DOWN: if (R) R.sel = Math.min(R.items.length - 1, R.sel + 6); break;
+      case K.RIGHT: if (R.sel < R.items.length - 1) R.sel++; break;
+      case K.UP: if (home.rowSel > 0) moveRow(-1); break;
+      case K.DOWN: if (home.rowSel < home.rows.length - 1) moveRow(1); break;
+      case K.CH_UP: case K.PAGE_UP: if (R.grid) { moveRow(-Math.min(3, home.rowSel)); } else R.sel = Math.max(0, R.sel - 4); break;
+      case K.CH_DOWN: case K.PAGE_DOWN: if (R.grid) { moveRow(Math.min(3, home.rows.length - 1 - home.rowSel)); } else R.sel = Math.min(R.items.length - 1, R.sel + 4); break;
       case K.ENTER: {
-        var ch = R && R.items[R.sel];
+        var ch = R.items[R.sel];
         if (!ch) break;
         var ci = home.tab === 'explore' ? catIndex(ch.category_id) : (home.tab === 'fav' ? 1 : -1);
         if (ci < 0) ci = cur && indexOfId(playList, ch._id) >= 0 ? playCat : 0;
@@ -609,31 +950,45 @@
         showZap();
         return;
       }
-      case K.BLUE: case K.B: if (R) toggleFav(R.items[R.sel]); break;
-      case K.BACK: case K.ESC: case K.BACKSPACE: home.focus = home.tab === 'search' ? 'input' : 'nav'; break;
-      default: return;
+      case K.BLUE: case K.B:
+        toggleFav(R.items[R.sel]);
+        if (home.tab === 'fav') {
+          var keep = home.rowSel * 4 + R.sel;
+          home.rows = buildRows('fav');
+          if (!home.rows.length) home.focus = 'nav';
+          else { keep = Math.min(keep, home.rows[0].count - 1); home.rowSel = Math.floor(keep / 4); home.rows[home.rowSel].sel = keep % 4; }
+        }
+        break;
+      default:
+        if (isBack(k)) { home.focus = home.tab === 'search' ? 'kb' : 'nav'; break; }
+        return;
     }
     renderHome();
+    function moveRow(d) {
+      var from = home.rows[home.rowSel];
+      home.rowSel += d;
+      var to = home.rows[home.rowSel];
+      if (from.grid && to.grid) to.sel = Math.min(from.sel, to.items.length - 1);
+    }
   }
 
   // ---------- comum ----------
   function closeOverlays() {
     mode = 'full';
     clearTimeout(zapTimer);
-    show('zap', false); show('list', false); show('home', false); show('statusPill', false);
+    show('zap', false); show('list', false); show('home', false);
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   }
   function hideAll() { closeOverlays(); show('toast', false); show('numEntry', false); }
 
-  function updatePill() {
-    var d = new Date();
-    $('clock').textContent = hhmm(d);
-    $('spNum').textContent = cur ? cur._n : '';
+  function updateClock() {
+    var t = hhmm(new Date()), els = document.querySelectorAll('.clk');
+    for (var i = 0; i < els.length; i++) els[i].textContent = t;
   }
 
   // ---------- leitor ----------
   var vid, session = 0, attemptTimer = null, mp = null, hls = null, lastMethod = load(STORE + '_method', null);
-  var retries = 0;
+  var retries = 0, lastErrDetail = '';
 
   function teardown() {
     clearTimeout(attemptTimer);
@@ -684,7 +1039,8 @@
       if (n >= list.length) {
         show('spinner', false);
         lastError = 'Não foi possível reproduzir este canal';
-        toast(lastError + (errors.length ? ' (' + errors.join(' · ') + ')' : ''), 6000);
+        lastErrDetail = errors.join(' · ');
+        if (mode !== 'zap') toast('Não foi possível reproduzir ' + ch._name, 4000, 'warn');
         if (mode === 'zap') renderZap();
         return;
       }
@@ -785,7 +1141,9 @@
   function numberKey(n) {
     if (numBuf.length >= 4) numBuf = '';
     numBuf += n;
-    $('numEntry').textContent = numBuf + (numBuf.length < 3 ? '–' : '');
+    var ch = byNum[+numBuf];
+    $('numEntry').innerHTML = '<div class="ne-n">' + numBuf + (numBuf.length < 3 ? '<span style="opacity:.35">–</span>' : '') + '</div>' +
+      '<div class="ne-c ell">' + (ch ? esc(ch._name) : '&nbsp;') + '</div>';
     show('numEntry', true);
     clearTimeout(numTimer);
     numTimer = setTimeout(commitNumber, 1800);
@@ -796,7 +1154,7 @@
     var n = parseInt(numBuf, 10); numBuf = '';
     show('numEntry', false);
     var ch = byNum[n];
-    if (!ch) { toast('O canal ' + n + ' não existe'); return; }
+    if (!ch) { toast('O canal ' + n + ' não existe', 0, 'warn'); return; }
     closeOverlays();
     playChannel(ch, indexOfId(playList, ch._id) >= 0 ? playCat : 0);
     showZap();
@@ -811,54 +1169,31 @@
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
 
-    if (mode === 'login') {
-      var el = $(loginFields[loginSel]);
-      var typing = el.tagName === 'INPUT' && document.activeElement === el;
-      if (typing) {
-        if (k === K.ENTER || k === K.DONE || k === K.CANCEL || k === K.DOWN || k === K.UP) {
-          el.blur(); if (k === K.UP) focusLogin(loginSel - 1); else focusLogin(loginSel + 1);
-          e.preventDefault();
-        }
-        return;
-      }
-      if (k === K.DOWN) focusLogin(loginSel + 1);
-      else if (k === K.UP) focusLogin(loginSel - 1);
-      else if (k === K.ENTER) {
-        if (el.tagName === 'INPUT') el.focus();
-        else if (el.id === 'loginBtn') doLogin();
-        else if (el.id === 'format') { el.selectedIndex = (el.selectedIndex + 1) % el.options.length; }
-      } else if (k === K.BACK) exitApp();
-      e.preventDefault();
-      return;
-    }
+    if (mode === 'login') { loginKey(e); return; }
+    if (!visible('main') || visible('splash')) { e.preventDefault(); return; }
 
-    // a escrever na pesquisa: deixar o teclado do sistema funcionar
-    if (document.activeElement === $('searchInput')) {
-      if (k === K.ENTER || k === K.DONE || k === K.CANCEL || k === K.DOWN || k === K.UP || k === K.BACK) {
-        $('searchInput').blur();
-        home.focus = (k === K.DOWN || k === K.ENTER || k === K.DONE) && home.rows.length ? 'rows' : 'input';
-        renderHome();
-        e.preventDefault();
-      }
-      return;
+    // números: na pesquisa escrevem, no resto vão ao canal
+    if (k >= 48 && k <= 57) {
+      if (mode === 'home' && home.tab === 'search' && home.focus !== 'nav') { typeQuery(String(k - 48)); home.focus = 'kb'; renderHome(); }
+      else numberKey(String(k - 48));
+      e.preventDefault(); return;
     }
-
-    if (k >= 48 && k <= 57) { numberKey(String(k - 48)); e.preventDefault(); return; }
     if (numBuf && k === K.ENTER) { commitNumber(); e.preventDefault(); return; }
 
-    // teclas globais
-    if (k === K.GREEN || k === K.G || k === K.H) { if (mode === 'home') { closeOverlays(); showZap(); } else openHome('home'); e.preventDefault(); return; }
+    // teclas coloridas (globais)
+    if (k === K.GREEN || k === K.G || k === K.H) { if (mode === 'home') closeOverlays(); else openHome('home'); e.preventDefault(); return; }
     if (k === K.YELLOW || k === K.Y) { openHome('explore'); e.preventDefault(); return; }
     if (k === K.RED || k === K.R) { openHome('search'); e.preventDefault(); return; }
 
     if (mode === 'home') { homeKey(k); e.preventDefault(); return; }
+    if (mode === 'list') { if (listKey(k) !== false) e.preventDefault(); return; }
 
     if (mode === 'full') {
       switch (k) {
         case K.LEFT: showZap(-1); break;
         case K.RIGHT: showZap(1); break;
         case K.ENTER: case K.INFO: case K.I: showZap(); break;
-        case K.UP: openHome('explore'); break;
+        case K.UP: openHome('guide'); break;
         case K.DOWN: openList(); break;
         case K.CH_UP: case K.PAGE_UP: zap(1); break;
         case K.CH_DOWN: case K.PAGE_DOWN: zap(-1); break;
@@ -873,11 +1208,11 @@
         case K.RIGHT: showZap(1); break;
         case K.ENTER: {
           var ch = playList[zapSel];
-          if (ch && cur && ch._id === cur._id) closeOverlays();
+          if (ch && cur && ch._id === cur._id) { if (lastError) { lastError = ''; retries = 0; start(cur); renderZap(); } else closeOverlays(); }
           else { playChannel(ch); renderZap(); }
           break;
         }
-        case K.UP: openHome('explore'); break;
+        case K.UP: openHome('guide'); break;
         case K.DOWN: openList(); break;
         case K.CH_UP: case K.PAGE_UP: zap(1); break;
         case K.CH_DOWN: case K.PAGE_DOWN: zap(-1); break;
@@ -886,34 +1221,14 @@
         case K.BACK: case K.ESC: case K.BACKSPACE: closeOverlays(); break;
         default: return;
       }
-    } else if (mode === 'list') {
-      switch (k) {
-        case K.UP: if (listItems.length) { listSel = (listSel - 1 + listItems.length) % listItems.length; renderList(); } break;
-        case K.DOWN: if (listItems.length) { listSel = (listSel + 1) % listItems.length; renderList(); } break;
-        case K.CH_UP: case K.PAGE_UP: listSel = Math.max(0, listSel - LIST_ROWS); renderList(); break;
-        case K.CH_DOWN: case K.PAGE_DOWN: listSel = Math.min(Math.max(0, listItems.length - 1), listSel + LIST_ROWS); renderList(); break;
-        case K.LEFT: setListCat(listCat - 1); renderList(); replay($('chans'), 'from-l', ['from-r']); break;
-        case K.RIGHT: setListCat(listCat + 1); renderList(); replay($('chans'), 'from-r', ['from-l']); break;
-        case K.ENTER: {
-          var c2 = listItems[listSel];
-          if (!c2) break;
-          closeOverlays();
-          if (!cur || c2._id !== cur._id) playChannel(c2, listCat);
-          showZap();
-          break;
-        }
-        case K.BLUE: case K.B: toggleFav(listItems[listSel]); if (categories[listCat].category_id === '__fav') setListCat(listCat); renderList(); break;
-        case K.BACK: case K.ESC: case K.BACKSPACE: closeOverlays(); break;
-        default: return;
-      }
     }
     e.preventDefault();
   });
+  function visible(id) { return !$(id).classList.contains('hidden'); }
 
   // ---------- movimento ----------
-  // Corre depois do handler principal (já com o DOM redesenhado):
-  //  - body.kb durante ~180 ms após uma tecla → o foco novo "assenta" (só em navegação, não em redesenhos de EPG)
-  //  - body.rapid enquanto a tecla está premida → sem animações, zapping/scroll instantâneo
+  //  - body.kb durante ~180 ms após uma tecla → o foco novo "assenta"
+  //  - body.rapid enquanto a tecla está premida → sem animações, navegação instantânea
   //  - OK → pequeno "press" no elemento focado
   var kbTimer = null;
   document.addEventListener('keydown', function (e) {
@@ -923,8 +1238,8 @@
     clearTimeout(kbTimer);
     kbTimer = setTimeout(function () { b.classList.remove('kb'); b.classList.remove('rapid'); }, 180);
     if (e.keyCode === K.ENTER && !e.repeat) {
-      var el = document.querySelector('#zap:not(.hidden) .card.sel .tile, #home:not(.hidden) .card.sel .tile, ' +
-        '#list:not(.hidden) #chans li.sel, #home:not(.hidden) #setList li.sel, #home:not(.hidden) #nav .ni.foc, #login:not(.hidden) .focused');
+      var el = document.querySelector('#home:not(.hidden) .card.sel, #zap:not(.hidden) .card.sel, #list:not(.hidden) li.sel, ' +
+        '#home:not(.hidden) .set-item.sel, #home:not(.hidden) .prog.sel, #login:not(.hidden) .btn.focused');
       if (el) { el.classList.remove('pressing'); void el.offsetWidth; el.classList.add('pressing');
         setTimeout(function () { el.classList.remove('pressing'); }, 160); }
     }
@@ -935,16 +1250,12 @@
     vid = $('vid');
     hasAV = !!(typeof webapis !== 'undefined' && webapis.avplay && webapis.avplay.open);
     registerKeys();
-    $('searchInput').addEventListener('input', function () {
-      home.query = $('searchInput').value;
-      home.rows = buildRows('search'); home.rowSel = 0;
-      renderHome();
-    });
     setInterval(function () {
-      updatePill();
+      updateClock();
       if (mode === 'zap') renderZap();
+      else if (mode === 'home' && (home.tab === 'guide' || home.tab === 'home')) renderHome();
     }, 30000);
-    updatePill();
+    updateClock();
     cfg = load(STORE, null);
     if (cfg && cfg.server) loadData(); else showLogin();
   });
