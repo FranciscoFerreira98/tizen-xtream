@@ -15,7 +15,7 @@
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '2.3.2';
+  var VERSION = '2.4.0';
   var LIST_ROWS = 7, CAT_ROWS = 11, GUIDE_ROWS = 6;
   var ZAP_MS = 8000;
   var MPA_MS = 5000;                   // som MPEG (MP2): se a imagem não arranca em 5 s, a TV não o descodifica
@@ -1111,7 +1111,9 @@
     try {
       var b = vid.buffered, buf = 0, q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null;
       for (var i = 0; i < b.length; i++) buf += b.end(i) - b.start(i);
-      var v = vinfo ? ' · v' + vinfo.n + ' k' + vinfo.k + (vinfo.merged ? ' campos ' + vinfo.merged : '') + (vinfo.lone ? ' soltos ' + vinfo.lone : '') : '';
+      var v = vinfo ? ' · v' + vinfo.n + ' k' + vinfo.k + (vinfo.merged ? ' campos ' + vinfo.merged : '') + (vinfo.lone ? ' soltos ' + vinfo.lone : '') +
+        // I→IDR: I-frames sem IDR convertidos (Chromium só aceita IDR como ponto de entrada); idr: IDR verdadeiros
+        (vinfo.idr ? ' I→IDR ' + vinfo.idr : '') + (vinfo.real ? ' idr ' + vinfo.real : '') + (vinfo.ifail ? ' falhas ' + vinfo.ifail : '') : '';
       return ' [rs' + vid.readyState + ' buf ' + buf.toFixed(1) + 's' + v +
         (q ? ' frames ' + q.totalVideoFrames + '/' + q.droppedVideoFrames : (vid.webkitDecodedFrameCount != null ? ' frames ' + vid.webkitDecodedFrameCount : '')) +
         (vid.error ? ' err' + vid.error.code : '') + ']';

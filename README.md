@@ -35,6 +35,35 @@ Por isso reproduz com `mpegts.js` (TS) e `hls.js` (HLS) diretamente ou através 
 proxy local (`service/service.js`, porta 8092), e usa o `<video>` nativo como último recurso.
 O método que funcionar fica memorizado **por canal** para o zapping ser mais rápido.
 
+### v2.4.0: I-frames sem IDR (a causa real do "sem imagem" nos canais Full HD)
+O diagnóstico da v2.3.2 mostrava `v601 k15 campos 601 frames 0/0` com `buf 0.0s`: os pares de campos
+estavam certos, mas a TV não guardava **nada** no buffer. O motivo está no Chromium (o browser da TV):
+`media/formats/mp4/mp4_stream_parser.cc` ignora a marca de keyframe do MP4 e analisa o próprio vídeo
+(`avc.cc`), e só aceita uma imagem como ponto de entrada se o primeiro slice for **IDR** (NAL tipo 5).
+O MSE deita fora tudo até aparecer um ponto de entrada. Muitos canais DVB (sobretudo os 1080i) nunca mandam
+IDR: usam GOP aberto com I-frames normais e uma SEI *recovery point*. O Chromium só passou a aceitar estes
+I-frames em 2025 (`kMediaSourceSeiRecoveryPointKeyframe`), e o browser da TV é mais antigo.
+O mesmo acontece no Chrome do PC (reproduzido com um TS 1080i open-GOP cortado a meio, como num direto:
+`buf 0.00 · frames 0`).
+
+O `lib/mpegts.js` (procurar `xt-idr`) converte agora esses I-frames em IDR antes de os entregar ao MSE:
+- reescreve o cabeçalho dos slices da imagem I (tipo 5, `frame_num` 0, `idr_pic_id`, marcação IDR),
+  em CABAC e CAVLC, com imagens progressivas, MBAFF e PAFF (só o primeiro campo passa a IDR);
+- renumera o `frame_num` das imagens seguintes a partir do novo IDR;
+- descarta as imagens *leading* do GOP aberto (pts anterior ao IDR, que apontam para o GOP anterior) e
+  retira os comandos MMCO que apontam para imagens anteriores ao IDR (modelo simples do DPB), para que
+  mesmo um descodificador estrito (o do Chromium usa `AV_EF_EXPLODE`) não encontre erros;
+- se o canal marca os pontos de entrada com SEI *recovery point*, só converte esses I-frames;
+- converte no máximo de 8 em 8 s e nunca quando chegaram IDR verdadeiros nos últimos 10 s.
+
+Testado com x264 open-GOP (progressivo e MBAFF, CABAC e CAVLC) e com 7 ficheiros de conformidade JVT com
+campos (`CVPA1_TOSHIBA_B`, `CVFI1_Sony_D`, `CVFI2_Sony_H`, `CAPAMA3_Sand_F`, `CVSE3_Sony_H`,
+`CVMP_MOT_FLD_L30_B`, `Sharp_MP_Field_1_B`): a imagem descodificada é igual bit a bit à original e não há
+erros com `ffmpeg -err_detect explode`. No Chromium, o TS que antes dava `buf 0.00 · frames 0` passou a
+reproduzir (`buf 18.4s · 195 frames · 0 descartados`), com e sem *worker* e com som MP2.
+Custo: ~60 ms de CPU por 18 s de vídeo a 6 Mb/s num PC, e só nos canais sem IDR.
+O "Último erro" mostra `I→IDR <n>` (conversões), `idr <n>` (IDR verdadeiros) e `falhas <n>`.
+
 ### v2.3.1: vídeo 1080i com campos separados (PAFF)
 Com o som já resolvido, o diagnóstico mostrou que a TV também não recebia nenhum frame do vídeo 1080i
 (`buf 0.0s frames 0/0`, mesmo sem som). Nos canais DVB entrelaçados é comum cada imagem vir em dois
@@ -69,7 +98,7 @@ dados, a imagem fica à espera do som e nunca arranca. Agora:
 - em último caso reproduz **sem som** (com aviso) em vez de ficar sem imagem;
 - o que funcionou fica memorizado para esse canal: da segunda vez abre em ~1 s.
 
-`lib/mpegts.js` tem alterações locais (procurar `dropAudio`, `mp3InMp4`, `_isISlice`, `frame_mbs_only`):
+`lib/mpegts.js` tem alterações locais (procurar `dropAudio`, `mp3InMp4`, `_isISlice`, `frame_mbs_only`, `xt-fields`, `xt-idr`):
 ignorar a faixa de som do TS, meter o som MPEG em MP4, tratar I-frames sem IDR (GOP aberto, típico de DVB)
 como pontos de entrada quando o TS não traz `random_access_indicator`, e indicar se o vídeo é entrelaçado.
 
