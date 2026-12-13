@@ -26,3 +26,11 @@ jobs:
           git tag "$V"
           git push origin "$V"
           echo "Criada a tag $V"
+      - name: Purge jsDelivr cache
+        # o TizenBrew pede os ficheiros sem versão (cdn.jsdelivr.net/gh/<repo>/...), que o jsDelivr
+        # guarda em cache até 7 dias: sem isto a TV continua a receber a versão antiga
+        run: |
+          for f in package.json $(git ls-files app service); do
+            curl -fsS -o /dev/null "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}/$f" || echo "falhou: $f"
+            curl -fsS -o /dev/null "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@latest/$f" || true
+          done

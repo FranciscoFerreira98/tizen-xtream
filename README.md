@@ -35,6 +35,37 @@ Por isso reproduz com `mpegts.js` (TS) e `hls.js` (HLS) diretamente ou através 
 proxy local (`service/service.js`, porta 8092), e usa o `<video>` nativo como último recurso.
 O método que funcionar fica memorizado **por canal** para o zapping ser mais rápido.
 
+### v2.4.1: som e imagem quando o browser bloqueia o autoplay
+No Chrome (testes no PC) o `AudioContext` do som por software nasce suspenso até haver um gesto, e o
+`play()` com som é recusado (`NotAllowedError`): a imagem ficava no 1.º frame (`rs4 buf 17s frames 4`) e o som calado.
+Agora o som é retomado na primeira tecla/clique e, se o `play()` for recusado, o vídeo arranca sem som e o som
+volta no primeiro gesto. Esse bloqueio fazia a app concluir, por engano, que o browser não descodificava MP2
+e memorizar o canal como "sem som" para sempre: a v2.4.1 limpa uma vez essa memória (`_mpaBroken` e métodos
+`-sem-som`/`-som-mp4`) e um "sem som" memorizado passa a tentar primeiro o som por software.
+O `lib/mpegts.js` deixou de rebentar (`notifyBufferedPositionChanged` de null) quando um segmento do *worker*
+chega depois de a tentativa ter sido destruída.
+Com a imagem já resolvida (v2.4.0), a TV mostrava os canais Full HD uns segundos e depois o `<video>` rebentava
+(`appendBuffer … HTMLMediaElement.error attribute is not null`): o som MP2 ia para o SourceBuffer `audio/mpeg`,
+que a TV aceita mas não descodifica. Um erro do `<video>` depois de arrancar só religava com o mesmo método, e cada
+`appendBuffer` recusado gastava uma das 3 religações (o canal desistia logo). Agora só o primeiro erro conta e, se o
+canal tem som MP2 no MSE, religa com o **som por software**, memoriza-o para o canal e marca a TV (`_mpaBroken`);
+o "Último erro" mostra a mensagem do `<video>` (`err3 PIPELINE_ERROR_DECODE…`).
+Testado com 25 s gravados da SIC Full HD (1080i, MP2) no Chrome, com e sem bloqueio de autoplay, na app inteira
+(servidor Xtream falso): imagem logo, som na primeira tecla, 0 erros. A limpeza da cache do jsDelivr passou a ser automática no workflow de tags
+(sem ela a TV continuava a receber a versão anterior durante dias).
+No Mac (Chrome descodifica o 1080i entrelaçado com o FFmpeg em modo estrito) o RTP 1 Full HD dava
+`PIPELINE_ERROR_DECODE` logo no frame a seguir ao I→IDR. As imagens B *leading* que a conversão descarta
+são aqui imagens de referência, cada uma com o seu `frame_num`: depois do IDR (`frame_num` 0) o P seguinte
+tinha `frame_num` 4, um buraco que o SPS não permite, e as listas de referência e os MMCO do codificador apontavam
+para imagens que já não existiam ("reference picture missing", "number of reference frames (0+5) exceeds max").
+O `lib/mpegts.js` passou a ligar `gaps_in_frame_num_value_allowed_flag` no SPS (o descodificador cria imagens
+"inexistentes" no buraco e o DPB fica igual ao do codificador), e o modelo de DPB conta essas imagens. Se todos os
+MMCO de uma imagem apontarem para antes do IDR, ela passa a usar a janela deslizante.
+Testado com 20 s gravados do RTP 1 Full HD (1080i, H.264 com B de referência e sem nenhum IDR verdadeiro), passando pelo
+demuxer/remuxer do `lib/mpegts.js` e pelo FFmpeg em modo estrito (`err_detect=explode`, como o Chrome): 0 de 635 frames antes, 635 de 635
+depois. A partir do 2.º I os frames são idênticos aos do TS original. Em cada nova conversão, 3 frames B (0,12 s)
+ficam ligeiramente diferentes porque referenciavam as imagens *leading* descartadas.
+
 ### v2.4.0: I-frames sem IDR (a causa real do "sem imagem" nos canais Full HD)
 O diagnóstico da v2.3.2 mostrava `v601 k15 campos 601 frames 0/0` com `buf 0.0s`: os pares de campos
 estavam certos, mas a TV não guardava **nada** no buffer. O motivo está no Chromium (o browser da TV):

@@ -1,6 +1,6 @@
 {
   "name": "tizen-xtream-player",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Leitor IPTV Xtream Codes para TizenBrew (Samsung Tizen)",
   "packageType": "app",
   "appName": "Xtream Player",

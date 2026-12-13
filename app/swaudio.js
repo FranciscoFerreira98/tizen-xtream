@@ -194,5 +194,14 @@ var SwAudio = (function () {
     };
   }
 
-  return { supported: supported, Player: Player };
+  // Autoplay: o Chrome (e alguns browsers de TV) cria o AudioContext suspenso até haver um gesto
+  // (tecla, clique). Retoma-o no primeiro gesto, senão o vídeo anda e o som fica calado.
+  function unlock() {
+    if (ctx && ctx.state === 'suspended' && ctx.resume) { try { ctx.resume(); } catch (e) {} }
+  }
+  ['keydown', 'pointerdown', 'mousedown', 'touchstart', 'click'].forEach(function (ev) {
+    document.addEventListener(ev, unlock, true);
+  });
+
+  return { supported: supported, Player: Player, unlock: unlock };
 })();

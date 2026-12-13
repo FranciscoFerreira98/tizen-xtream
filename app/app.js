@@ -15,7 +15,7 @@
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '2.4.0';
+  var VERSION = '2.4.1';
   var LIST_ROWS = 7, CAT_ROWS = 11, GUIDE_ROWS = 6;
   var ZAP_MS = 8000;
   var MPA_MS = 5000;                   // som MPEG (MP2): se a imagem não arranca em 5 s, a TV não o descodifica
@@ -1091,6 +1091,15 @@
   function infoHook(k, a) { if (k === 'vinfo') vinfo = a; }
   // esta TV já mostrou que não descodifica som MPEG no MSE: nos canais seguintes não se espera os 5 s
   var mpaBroken = !!load(STORE + '_mpaBroken', false);
+  // até à v2.4.0 um play() bloqueado pelo autoplay parecia "som MP2 não suportado" / "sem imagem":
+  // ficavam memorizados mpaBroken e canais "sem som" errados. Limpa uma vez.
+  if (load(STORE + '_mig', 0) < 241) {
+    mpaBroken = false; store(STORE + '_mpaBroken', false);
+    Object.keys(chanMethod).forEach(function (k) { if (/-(sem-som|som-mp4)$/.test(chanMethod[k])) delete chanMethod[k]; });
+    store(STORE + '_cm', chanMethod);
+    if (/-(sem-som|som-mp4)$/.test(lastMethod || '')) { lastMethod = null; store(STORE + '_method', null); }
+    store(STORE + '_mig', 241);
+  }
   function teardown() {
     clearTimeout(attemptTimer); clearTimeout(mpaTimer);
     if (sw) { sw.destroy(); sw = null; }
@@ -1099,7 +1108,7 @@
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     if (hasAV) { try { webapis.avplay.stop(); webapis.avplay.close(); } catch (e) {} }
     vid.onplaying = vid.onerror = vid.onprogress = vid.onloadedmetadata = null;
-    vid.muted = false;
+    vid.muted = false; unmuteOnGesture = false;
     try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) {}
   }
 
@@ -1116,7 +1125,7 @@
         (vinfo.idr ? ' I→IDR ' + vinfo.idr : '') + (vinfo.real ? ' idr ' + vinfo.real : '') + (vinfo.ifail ? ' falhas ' + vinfo.ifail : '') : '';
       return ' [rs' + vid.readyState + ' buf ' + buf.toFixed(1) + 's' + v +
         (q ? ' frames ' + q.totalVideoFrames + '/' + q.droppedVideoFrames : (vid.webkitDecodedFrameCount != null ? ' frames ' + vid.webkitDecodedFrameCount : '')) +
-        (vid.error ? ' err' + vid.error.code : '') + ']';
+        (vid.error ? ' err' + vid.error.code + (vid.error.message ? ' ' + String(vid.error.message).slice(0, 120) : '') : '') + ']';
     } catch (e) { return ''; }
   }
 
@@ -1148,6 +1157,9 @@
       return list;
     }
     var pref = chanMethod[ch._id] || lastMethod;
+    // "sem som" nunca fica como escolha definitiva: se há som por software, tenta-o primeiro
+    // (se o som falhar com a imagem já a dar, o canal continua sem som, como antes)
+    if (/-sem-som$/.test(pref || '') && typeof SwAudio !== 'undefined' && SwAudio.supported()) pref = pref.replace(/-sem-som$/, '-som-sw');
     var vm = /^(.*)-(sem-som|som-mp4|som-sw)$/.exec(pref || '');
     if (vm && chanMethod[ch._id] === pref) {
       // este canal só funcionou com uma variante: vai direto a ela
@@ -1288,7 +1300,16 @@
       // opts.noAudio: só o áudio é incompatível → no fim tentar o mesmo método sem som
       function fail(why, opts) {
         if (my !== session) return;
-        if (done) { lost(ch, my, why); return; }
+        if (done) {
+          // o som MP2 no MSE deixou a imagem arrancar mas o <video> rebentou uns segundos depois
+          // (a TV aceita audio/mpeg mas não o descodifica): religa já com o som por software
+          if (opts && opts.mpa && !m.swAudio && !m.noAudio && m.run === runMpegts && typeof SwAudio !== 'undefined' && SwAudio.supported()) {
+            rememberMethod(ch, variant(m, 'som-sw').name);
+            retries = 0;
+          }
+          lost(ch, my, why + (m.run !== runAV ? snap() : ''));
+          return;
+        }
         done = true;
         clearTimeout(attemptTimer);
         errors.push(m.name + (why ? ': ' + why : '') + (m.run !== runAV ? snap() : ''));
@@ -1384,6 +1405,12 @@
         }
       });
     }
+    var mpaMse = false;   // som MPEG (MP2) a ir para o MSE (audio/mpeg ou dentro de MP4)
+    function mpaFail(why) {
+      if (!m.mp4Audio && !mpaBroken) { mpaBroken = true; store(STORE + '_mpaBroken', true); }
+      fail((why ? why + ' · ' : '') + 'áudio MPEG (MP2) não suportado pelo browser' + (m.mp4Audio ? ' (nem em MP4)' : ''),
+        { skipMse: true, noAudio: true, mpa: mseOK('audio/mp4; codecs="mp3"') ? 'mp4' : true, audio: 'MPEG (MP2)' });
+    }
     mp = mpegts.createPlayer(src, {
       enableWorker: true,                       // remux fora da thread da interface (FHD em CPUs de TV)
       dropAudio: !!(m.noAudio || m.swAudio),    // (opção acrescentada ao lib/mpegts.js) ignora a faixa de som do TS
@@ -1414,11 +1441,7 @@
       // espera do som e nunca arranca. Dá-lhe pouco tempo e passa para o leitor nativo da TV.
       if (a === 'mp3' && !m.noAudio && !m.swAudio) {
         if (m.mp4Audio) mediaDesc += ' (som em MP4)';
-        var mpaFail = function () {
-          if (!m.mp4Audio && !mpaBroken) { mpaBroken = true; store(STORE + '_mpaBroken', true); }
-          fail('áudio MPEG (MP2) não suportado pelo browser' + (m.mp4Audio ? ' (nem em MP4)' : ''),
-            { skipMse: true, noAudio: true, mpa: mseOK('audio/mp4; codecs="mp3"') ? 'mp4' : true, audio: 'MPEG (MP2)' });
-        };
+        mpaMse = true;
         // isTypeSupported('audio/mpeg') diz "sim" mas a TV já falhou antes: passa logo ao som por software
         if (!m.mp4Audio && (!mseOK('audio/mpeg') || mpaBroken)) { mpaFail(); return; }
         clearTimeout(mpaTimer);
@@ -1426,15 +1449,46 @@
       }
     });
     mp.on(mpegts.Events.STATISTICS_INFO, function (s) { if (s && (s.speed > 0 || s.decodedFrames > 0)) data(); });
+    // um erro do <video> faz o mpegts.js emitir um ERROR por cada appendBuffer recusado:
+    // só o primeiro conta (antes cada um gastava uma religação e o canal desistia logo)
+    var errored = false;
+    function mediaErr(msg) {
+      if (errored) return; errored = true;
+      if (vid.error && vid.error.message) msg += ' [' + String(vid.error.message).slice(0, 120) + ']';
+      // som MP2 no MSE: a TV diz que aceita audio/mpeg mas o descodificador rebenta → som por software
+      if (mpaMse) { mpaFail(msg); return; }
+      fail(msg, /MSE|Format|Codec|Unsupported|PIPELINE|DEMUXER|DECODE/i.test(msg) ? { skipMse: true } : null);
+    }
     mp.on(mpegts.Events.ERROR, function (type, detail, info) {
-      var msg = String(detail || type) + (info && info.msg ? ' (' + info.msg + ')' : '');
-      fail(msg, /MSE|Format|Codec|Unsupported/i.test(msg) ? { skipMse: true } : null);
+      mediaErr(String(detail || type) + (info && info.msg ? ' (' + info.msg + ')' : ''));
     });
     mp.attachMediaElement(vid);
+    vid.onerror = function () { if (vid.error) mediaErr('video err' + vid.error.code); };
     vid.onplaying = function () { clearTimeout(mpaTimer); ok(); };
     mp.load();
-    var p = mp.play(); if (p && p.catch) p.catch(function () {});
+    playVid(function () { return mp.play(); });
   }
+
+  // Autoplay: se o browser recusar play() com som (NotAllowedError, típico do Chrome sem gesto),
+  // arranca sem som em vez de ficar parado no primeiro frame, e repõe o som no primeiro gesto.
+  var unmuteOnGesture = false;
+  function playVid(play) {
+    var p; try { p = play(); } catch (e) { return; }
+    if (!p || !p.catch) return;
+    var s = session;
+    p.catch(function (e) {
+      if (s !== session || !e || e.name !== 'NotAllowedError') return;
+      vid.muted = true; unmuteOnGesture = true;
+      var q = vid.play(); if (q && q.catch) q.catch(function () {});
+    });
+  }
+  ['keydown', 'pointerdown', 'mousedown', 'touchstart', 'click'].forEach(function (ev) {
+    document.addEventListener(ev, function () {
+      if (!unmuteOnGesture || !vid) return;
+      unmuteOnGesture = false; vid.muted = false;
+      if (vid.paused) { var q = vid.play(); if (q && q.catch) q.catch(function () {}); }
+    }, true);
+  });
 
   function runHls(url, ok, fail, data) {
     useVideo();
@@ -1463,7 +1517,7 @@
         for (var i = 0; i < lv.length; i++) if ((lv[i].bitrate || 0) > (lv[best].bitrate || 0)) best = i;
         hls.startLevel = best;
       }
-      var p = vid.play(); if (p && p.catch) p.catch(function () {});
+      playVid(function () { return vid.play(); });
     });
     hls.on(Hls.Events.FRAG_LOADED, function (ev, d) {
       data();
@@ -1488,7 +1542,7 @@
     };
     vid.onerror = function () { fail('video ' + (vid.error ? vid.error.code : '')); };
     vid.src = url;
-    var p = vid.play(); if (p && p.catch) p.catch(function () {});
+    playVid(function () { return vid.play(); });
   }
 
   function runAV(url, ok, fail, data) {
