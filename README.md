@@ -33,7 +33,31 @@ números vão ao canal · verde menu · amarelo Explorar · vermelho Pesquisar �
 Dentro do TizenBrew a app não tem acesso às APIs da Samsung (não há AVPlay).
 Por isso reproduz com `mpegts.js` (TS) e `hls.js` (HLS) diretamente ou através do
 proxy local (`service/service.js`, porta 8092), e usa o `<video>` nativo como último recurso.
-O método que funcionar fica memorizado para o zapping ser mais rápido.
+O método que funcionar fica memorizado **por canal** para o zapping ser mais rápido.
+
+### v2.2: canais que ficam a carregar, latência e FHD
+- **Nunca fica em loading eterno**: ao fim de 4 s aparece o estado ("A ligar…", tentativa e método);
+  aos 12 s um aviso "está a demorar a responder" (**OK** tenta outra vez, **CH ±** muda de canal);
+  aos 45 s desiste e a barra mostra "Sem sinal" com a causa provável (servidor sem dados, 403/limite de
+  ligações, 404, codec não suportado…).
+- **Tempos por tentativa inteligentes**: 9 s sem dados passa ao método seguinte; se já chegam dados,
+  dá mais 14 s para aparecer a imagem (antes eram 15 s fixos × 6 métodos ≈ 1 min e meio).
+- **Canais FHD**: o buffer para trás do mpegts.js era de 3 min, o que num canal FHD (8–15 Mb/s)
+  enchia a memória de vídeo da TV (QuotaExceeded) — agora são 15–30 s, e o hls.js também tem limites.
+  Codecs que o MSE da TV não aceita (HEVC/H.265, AC-3/E-AC-3) são detetados logo e o canal passa para o
+  **leitor nativo da TV** (o mesmo descodificador de hardware que as outras apps usam), incluindo TS direto;
+  se só o som for incompatível, toca sem som em último caso (com aviso).
+- **Definições › Leitor**: Automático · Nativo · mpegts.js · hls.js, para forçar o leitor nativo se os
+  canais FHD/HEVC continuarem a falhar. O formato detetado (resolução e codecs) aparece em Definições › Conta.
+- **Latência e fluidez**: mpegts.js com remux num *worker* (não bloqueia a interface), arranque com buffer
+  inicial menor, e sincronização com o direto por ligeira aceleração (1,1×) em vez de saltos; hls.js começa
+  na melhor qualidade e o ABR desce se a rede não aguentar.
+- **Vigia de reprodução**: se a imagem parar, mostra o spinner, salta buracos no buffer e, ao fim de 12 s,
+  volta a ligar (até 3 vezes, depois "Sem sinal").
+- **Zapping**: carregar CH várias vezes seguidas só liga ao último canal (evita bloqueios por excesso de ligações);
+  a app larga o stream quando vai para segundo plano.
+- **Proxy**: ligações keep-alive (segmentos HLS mais rápidos), timeout de ligação de 10 s, nova tentativa
+  automática se o servidor fechou a ligação, e já não cai com um erro inesperado.
 
 ## Design (v2.1)
 Interface refeita a partir das guias de design para TV (Android TV / Google TV, Fire TV,

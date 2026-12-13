@@ -15,10 +15,15 @@
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '2.1.0';
+  var VERSION = '2.2.0';
   var LIST_ROWS = 7, CAT_ROWS = 11, GUIDE_ROWS = 6;
   var ZAP_MS = 8000;
-  var ATTEMPT_MS = 15000;
+  var NODATA_MS = 9000;                // tentativa sem receber nada → passa ao método seguinte
+  var DATA_MS = 14000;                 // já chegam dados: tempo extra para aparecer imagem
+  var SLOW_MS = 4000;                  // mostra o estado por baixo do spinner
+  var WARN_MS = 12000;                 // aviso "está a demorar"
+  var GIVEUP_MS = 45000;               // desiste e mostra "Sem sinal" (nunca fica em loading eterno)
+  var STALL_MS = 12000;                // imagem parada há este tempo → volta a ligar
   var GUIDE_SPAN = 2 * 3600000;        // janela do guia: 2 h
   var GUIDE_W = 1240;                  // largura da linha temporal (px)
 
@@ -418,6 +423,16 @@
   }
 
   var lastError = '';
+  // explicação curta para a barra quando um canal falha
+  function errorHint() {
+    var d = lastErrDetail || '';
+    if (/hvc1|hev1/i.test(d) && /não suportado/.test(d)) return 'Canal em HEVC (H.265) — o leitor nativo da TV também não o abriu';
+    if (/HTTP 40[13]|403|401/.test(d)) return 'O servidor recusou a ligação (conta, limite de ligações ou canal bloqueado)';
+    if (/HTTP 404|404/.test(d)) return 'O canal não existe no servidor (404)';
+    if (/sem resposta/.test(d) && !/sem imagem/.test(d)) return 'O servidor não enviou dados — o canal pode estar em baixo';
+    if (/sem imagem|imagem parada/.test(d)) return 'Chegaram dados mas a TV não conseguiu mostrar a imagem' + (mediaDesc ? ' (' + mediaDesc + ')' : '');
+    return mediaDesc ? 'Formato: ' + mediaDesc : 'Detalhes em Menu › Definições';
+  }
   function renderZap() {
     var ch = playList[zapSel]; if (!ch) return;
     var isCur = cur && ch._id === cur._id;
@@ -426,7 +441,7 @@
     $('zNum').textContent = ch._n;
     $('zName').textContent = ch._name;
     $('zState').innerHTML = (isFav(ch) ? '<span class="tag" style="color:var(--fav);padding:0">' + icon('heart').replace('<svg', '<svg style="width:34px;height:34px"') + '</span>' : '') +
-      (isCur ? (lastError ? '<span class="tag err">Sem sinal</span>' : '<span class="tag live">A ver</span>') : '<span class="tag go">OK para ver</span>');
+      (isCur ? (lastError ? '<span class="tag err">Sem sinal</span>' : (isLoading() ? '<span class="tag go">A ligar…</span>' : '<span class="tag live">A ver</span>')) : '<span class="tag go">OK para ver</span>');
     var zn = $('zNow');
     zn.className = 'z-now';
     if (isCur && lastError) {
@@ -439,7 +454,8 @@
     } else {
       zn.innerHTML = '<span class="muted">' + (nn ? 'Sem informação de programação' : 'A carregar programação…') + '</span>';
     }
-    $('zNext').innerHTML = next ? '<span class="lbl">A seguir</span>' + hhmm(next.start) + '  ' + esc(next.title) : '';
+    if (isCur && lastError) $('zNext').innerHTML = '<span class="muted">' + esc(errorHint()) + '</span>';
+    else $('zNext').innerHTML = next ? '<span class="lbl">A seguir</span>' + hhmm(next.start) + '  ' + esc(next.title) : '';
     var c = categories[playCat];
     $('zCat').textContent = c && c.category_id !== '__all' ? c.category_name : (catName(ch) || 'Todos os canais');
     $('zDate').textContent = dateLabel();
@@ -460,7 +476,7 @@
     }).join('');
     $('zHints').innerHTML = zapFocus === 'act'
       ? hints([['lr', 'Escolher'], ['ok', 'Confirmar'], ['up', 'Voltar aos canais'], ['back', 'Voltar']])
-      : hints([['lr', 'Mudar canal'], ['ok', isCur ? (lastError ? 'Tentar outra vez' : 'Fechar') : 'Ver canal'],
+      : hints([['lr', 'Mudar canal'], ['ok', isCur ? (lastError || (loadState && loadState.slow) ? 'Tentar outra vez' : 'Fechar') : 'Ver canal'],
         ['hold', 'Opções'], ['down', 'Mais ações'], ['up', 'Guia TV'], ['back', 'Fechar']]);
     updateClock();
     loadEpgFor(items, function () { if (mode === 'zap') renderZap(); });
@@ -873,9 +889,11 @@
 
   // ---------- definições ----------
   var logoutArmed = 0;
+  var ENGINES = { auto: 'Automático', native: 'Nativo', mpegts: 'mpegts.js', hls: 'hls.js' };
   function settingsItems() {
     return [
       { id: 'format', icon: 'tune', label: 'Formato do stream', desc: 'TS é mais compatível; HLS pode ajudar em redes instáveis', value: cfg.format === 'm3u8' ? 'HLS' : 'TS' },
+      { id: 'engine', icon: 'tune', label: 'Leitor', desc: 'Automático escolhe o melhor por canal; Nativo usa o descodificador da TV (bom para FHD/HEVC)', value: ENGINES[cfg.engine || 'auto'] },
       { id: 'reload', icon: 'refresh', label: 'Atualizar lista de canais', desc: 'Volta a carregar canais, temáticas e programação' },
       { id: 'clear', icon: 'history', label: 'Limpar vistos recentemente', desc: recents.length + ' canais no histórico' },
       { id: 'logout', icon: 'logout', label: 'Terminar sessão', danger: true,
@@ -896,16 +914,23 @@
       (exp ? '<dt>Válida até</dt><dd>' + exp.getDate() + ' ' + MESES[exp.getMonth()] + ' ' + exp.getFullYear() + '</dd>' : '') +
       (u.max_connections ? '<dt>Ligações</dt><dd>' + esc((u.active_cons || 0) + ' de ' + u.max_connections) + '</dd>' : '') +
       '<dt>Canais</dt><dd>' + allStreams.length + ' em ' + realCats.length + ' temáticas</dd>' +
-      '<dt>Leitor</dt><dd>' + esc(lastMethod || '—') + ' · proxy ' + (proxyOK ? 'ativo' : 'inativo') + '</dd>' +
+      '<dt>Leitor</dt><dd>' + esc((cur && chanMethod[cur._id]) || lastMethod || '—') + ' · proxy ' + (proxyOK ? 'ativo' : 'inativo') + '</dd>' +
+      (mediaDesc ? '<dt>Formato</dt><dd>' + esc(mediaDesc) + '</dd>' : '') +
       (lastErrDetail ? '<dt>Último erro</dt><dd style="white-space:normal;font-size:22px;color:var(--tx2)">' + esc(lastErrDetail) + '</dd>' : '') +
       '<dt>Versão</dt><dd>' + VERSION + '</dd></dl>';
   }
   function runSetting(id) {
     if (id === 'format') {
       cfg.format = cfg.format === 'm3u8' ? 'ts' : 'm3u8'; store(STORE, cfg);
-      lastMethod = null; store(STORE + '_method', null);
+      lastMethod = null; store(STORE + '_method', null); chanMethod = {}; store(STORE + '_cm', chanMethod);
       toast('Formato: ' + (cfg.format === 'm3u8' ? 'HLS (m3u8)' : 'TS'), 0, 'tune');
       if (cur) start(cur);
+    } else if (id === 'engine') {
+      var ks = Object.keys(ENGINES), e = ks[(ks.indexOf(cfg.engine || 'auto') + 1) % ks.length];
+      cfg.engine = e; store(STORE, cfg);
+      chanMethod = {}; store(STORE + '_cm', chanMethod); lastMethod = null; store(STORE + '_method', null);
+      toast('Leitor: ' + ENGINES[e], 0, 'tune');
+      if (cur) { lastError = ''; retries = 0; start(cur); }
     } else if (id === 'reload') {
       closeOverlays(); epgCache = {}; loadData(); return;
     } else if (id === 'clear') {
@@ -1017,34 +1042,68 @@
   }
 
   // ---------- leitor ----------
+  // Ordem: AVPlay → mpegts.js (direto/proxy) → hls.js (direto/proxy) → <video> nativo (HLS e TS).
+  // - Cada tentativa tem um tempo sem dados (NODATA_MS) e, se já chegam dados, mais tempo para a imagem.
+  // - Codecs que o MSE da TV não aceita (HEVC, AC-3/E-AC-3 em alguns modelos — típico dos canais FHD)
+  //   são detetados logo: salta para o leitor nativo e, em último caso, toca sem som.
+  // - O método que funcionou é memorizado por canal (os FHD/HEVC precisam muitas vezes de outro).
+  // - Depois de começar, um vigia deteta imagem parada: salta buracos no buffer ou volta a ligar.
   var vid, session = 0, attemptTimer = null, mp = null, hls = null, lastMethod = load(STORE + '_method', null);
-  var retries = 0, lastErrDetail = '';
+  var chanMethod = load(STORE + '_cm', {}) || {};
+  var retries = 0, lastErrDetail = '', loadState = null, loadTicker = null, watchTimer = null, startTimer = null, lastPlayAt = 0;
+  var mediaDesc = '';           // ex.: "1920×1080 · avc1.640028 · ac-3"
 
   function teardown() {
     clearTimeout(attemptTimer);
     if (mp) { try { mp.pause(); mp.unload(); mp.detachMediaElement(); mp.destroy(); } catch (e) {} mp = null; }
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     if (hasAV) { try { webapis.avplay.stop(); webapis.avplay.close(); } catch (e) {} }
-    vid.onplaying = vid.onerror = null;
+    vid.onplaying = vid.onerror = vid.onprogress = vid.onloadedmetadata = null;
+    vid.muted = false;
     try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) {}
   }
 
-  function stopAll() { session++; if (vid) teardown(); show('spinner', false); }
+  function stopAll() { session++; clearTimeout(startTimer); stopWatch(); endLoading(); if (vid) teardown(); }
+
+  function mseOK(type) {
+    try { return !(window.MediaSource && MediaSource.isTypeSupported) || MediaSource.isTypeSupported(type); } catch (e) { return true; }
+  }
 
   function methods(ch) {
     var ts = liveURL(ch, 'ts'), m3u8 = liveURL(ch, 'm3u8'), list = [];
     var canMp = typeof mpegts !== 'undefined' && mpegts.getFeatureList && mpegts.getFeatureList().mseLivePlayback;
     var canHls = typeof Hls !== 'undefined' && Hls.isSupported();
     if (hasAV) list.push({ name: 'avplay', run: runAV, url: cfg.format === 'm3u8' ? m3u8 : ts });
-    var tsSet = [], hlsSet = [];
-    if (canMp) tsSet.push({ name: 'mpegts', run: runMpegts, url: ts });
-    if (canMp && proxyOK) tsSet.push({ name: 'mpegts-proxy', run: runMpegts, url: viaProxy(ts) });
-    if (canHls) hlsSet.push({ name: 'hls', run: runHls, url: m3u8 });
-    if (canHls && proxyOK) hlsSet.push({ name: 'hls-proxy', run: runHls, url: viaProxy(m3u8) });
-    hlsSet.push({ name: 'native', run: runNative, url: m3u8 });
-    list = list.concat(cfg.format === 'm3u8' ? hlsSet.concat(tsSet) : tsSet.concat(hlsSet));
-    for (var i = 0; i < list.length; i++) if (list[i].name === lastMethod) { list.unshift(list.splice(i, 1)[0]); break; }
+    var tsSet = [], hlsSet = [], natSet = [];
+    if (canMp) tsSet.push({ name: 'mpegts', run: runMpegts, url: ts, mse: true });
+    if (canMp && proxyOK) tsSet.push({ name: 'mpegts-proxy', run: runMpegts, url: viaProxy(ts), mse: true });
+    if (canHls) hlsSet.push({ name: 'hls', run: runHls, url: m3u8, mse: true });
+    if (canHls && proxyOK) hlsSet.push({ name: 'hls-proxy', run: runHls, url: viaProxy(m3u8), mse: true });
+    natSet.push({ name: 'native', run: runNative, url: m3u8 });
+    natSet.push({ name: 'native-ts', run: runNative, url: ts });
+    // canais marcados como HEVC/H.265: o descodificador nativo costuma ser a melhor aposta
+    var hevc = /\b(hevc|h\.?265|x265|uhd|4k)\b/i.test(ch.name || '') && !mseOK('video/mp4; codecs="hvc1.1.6.L120.90"');
+    var rest = cfg.format === 'm3u8' ? hlsSet.concat(tsSet) : tsSet.concat(hlsSet);
+    list = list.concat(hevc ? natSet.concat(rest) : rest.concat(natSet));
+    var eng = cfg.engine || 'auto';
+    if (eng !== 'auto') {
+      // leitor escolhido nas definições primeiro; os outros ficam como recurso
+      var fam = function (x) { return x.name.indexOf(eng) === 0; };
+      list = list.filter(fam).concat(list.filter(function (x) { return !fam(x); }));
+      return list;
+    }
+    var pref = chanMethod[ch._id] || lastMethod;
+    for (var i = 0; i < list.length; i++) if (list[i].name === pref) { list.unshift(list.splice(i, 1)[0]); break; }
     return list;
+  }
+
+  function rememberMethod(ch, name) {
+    if (lastMethod !== name) { lastMethod = name; store(STORE + '_method', name); }
+    if (chanMethod[ch._id] === name) return;
+    chanMethod[ch._id] = name;
+    var keys = Object.keys(chanMethod);
+    if (keys.length > 400) delete chanMethod[keys[0]];
+    store(STORE + '_cm', chanMethod);
   }
 
   function playChannel(ch, ci) {
@@ -1058,91 +1117,277 @@
     addRecent(ch);
     store(STORE + '_last', { cat: categories[playCat].category_id, id: ch._id });
     getEpg(ch);
-    start(ch);
+    // zapping rápido (CH carregado várias vezes): só liga ao último canal, para não abrir e
+    // fechar ligações em rajada (muitos servidores bloqueiam a conta por excesso de ligações)
+    var now = Date.now(), quick = now - lastPlayAt < 700;
+    lastPlayAt = now;
+    clearTimeout(startTimer);
+    if (quick) {
+      stopAll(); beginLoading(ch);
+      startTimer = setTimeout(function () { if (cur === ch) start(ch); }, 350);
+    } else start(ch);
+  }
+
+  // ---------- estado de carregamento (spinner + aviso) ----------
+  function beginLoading(ch) {
+    loadState = { ch: ch, t0: Date.now(), n: 0, total: 0, name: '', data: false, slow: false };
+    show('spinner', true);
+    $('spMsg').className = 'sp-msg hidden';
+    clearInterval(loadTicker);
+    loadTicker = setInterval(renderLoading, 1000);
+  }
+  function endLoading() {
+    clearInterval(loadTicker); loadTicker = null;
+    loadState = null;
+    $('spMsg').className = 'sp-msg hidden';
+    show('spinner', false);
+  }
+  function renderLoading() {
+    var s = loadState; if (!s) return;
+    var el = $('spMsg'), t = Date.now() - s.t0;
+    // com o menu ou a lista abertos o aviso só atrapalha: fica o spinner
+    if (t < SLOW_MS || mode === 'home' || mode === 'list') { el.className = 'sp-msg hidden'; return; }
+    var wasSlow = s.slow;
+    s.slow = t >= WARN_MS;
+    var step = s.total > 1 ? 'Tentativa ' + Math.min(s.n + 1, s.total) + ' de ' + s.total + (s.name ? ' · ' + s.name : '') : '';
+    if (!s.slow) {
+      el.className = 'sp-msg';
+      el.innerHTML = '<div class="t">' + (s.data ? 'A receber o canal…' : 'A ligar ao canal…') + '</div>' +
+        (step ? '<div class="d">' + esc(step) + '</div>' : '');
+    } else {
+      el.className = 'sp-msg warn';
+      el.innerHTML = '<div class="t">' + icon('warn') + '<span>' + esc(s.ch._name) + ' está a demorar a responder</span></div>' +
+        '<div class="d">' + (s.data ? 'Chegam dados mas a imagem ainda não arrancou' : 'O servidor não está a enviar dados — o canal pode estar em baixo') +
+        (step ? ' · ' + esc(step) : '') + '</div>' +
+        '<div class="k"><span class="key">OK</span> tentar outra vez<span class="key">CH ±</span> mudar de canal</div>';
+      if (!wasSlow && mode === 'zap') renderZap();
+    }
+  }
+  function isLoading() { return !!loadState; }
+
+  function giveUp(ch, msg, detail) {
+    endLoading(); stopWatch();
+    lastError = msg;
+    lastErrDetail = detail || '';
+    if (mode === 'zap') renderZap();
+    else showZap();
+  }
+
+  function retryCurrent() {
+    if (!cur) return;
+    lastError = ''; retries = 0;
+    start(cur);
   }
 
   function start(ch) {
+    clearTimeout(startTimer); stopWatch();
     var my = ++session, list = methods(ch), errors = [];
-    show('spinner', true);
+    mediaDesc = '';
+    if (!loadState || loadState.ch !== ch) beginLoading(ch);
+    loadState.total = list.length;
     function attempt(n) {
       if (my !== session) return;
-      if (n >= list.length) {
-        show('spinner', false);
-        lastError = 'Não foi possível reproduzir este canal';
-        lastErrDetail = errors.join(' · ');
-        if (mode !== 'zap') toast('Não foi possível reproduzir ' + ch._name, 4000, 'warn');
-        if (mode === 'zap') renderZap();
+      if (!loadState) beginLoading(ch);
+      if (n >= list.length || Date.now() - loadState.t0 > GIVEUP_MS) {
+        teardown();
+        giveUp(ch, 'Não foi possível reproduzir este canal', errors.join(' · ') + (mediaDesc ? ' · ' + mediaDesc : ''));
         return;
       }
       teardown();
-      var m = list[n], done = false;
+      var m = list[n], done = false, gotData = false;
+      loadState.n = n; loadState.name = m.name; loadState.data = false;
+      renderLoading();
       function ok() {
         if (done || my !== session) return; done = true;
         clearTimeout(attemptTimer);
-        show('spinner', false);
-        if (lastMethod !== m.name) { lastMethod = m.name; store(STORE + '_method', m.name); }
+        endLoading();
+        lastError = '';
+        rememberMethod(ch, m.name);
+        if (m.noAudio) toast('Som ' + (m.audio || '') + ' não suportado pela TV — a reproduzir sem som', 5000, 'warn');
+        if (mode === 'zap') renderZap();
+        watch(ch, my);
       }
-      function fail(why) {
+      function data() {
+        if (gotData || done || my !== session) return;
+        gotData = true;
+        if (loadState) loadState.data = true;
+        clearTimeout(attemptTimer);
+        attemptTimer = setTimeout(function () { fail('sem imagem'); }, DATA_MS);
+      }
+      // opts.skipMse: o MSE não aceita este conteúdo → saltar os outros métodos MSE
+      // opts.noAudio: só o áudio é incompatível → no fim tentar o mesmo método sem som
+      function fail(why, opts) {
         if (my !== session) return;
-        if (done) {
-          if (retries++ < 3) { toast('Ligação perdida, a religar…'); setTimeout(function () { if (my === session) start(ch); }, 1500); }
-          return;
-        }
+        if (done) { lost(ch, my, why); return; }
         done = true;
+        clearTimeout(attemptTimer);
         errors.push(m.name + (why ? ': ' + why : ''));
+        opts = opts || {};
+        if (opts.skipMse) {
+          for (var i = list.length - 1; i > n; i--) if (list[i].mse) list.splice(i, 1);
+        }
+        if (opts.noAudio && !m.noAudio) {
+          list.push({ name: m.name + '-sem-som', run: m.run, url: m.url, mse: false, noAudio: true, audio: opts.audio });
+        }
+        if (loadState) loadState.total = list.length;
         attempt(n + 1);
       }
-      attemptTimer = setTimeout(function () { fail('timeout'); }, ATTEMPT_MS);
-      try { m.run(m.url, ok, fail); } catch (e) { fail(e.message); }
+      attemptTimer = setTimeout(function () { fail('sem resposta'); }, NODATA_MS);
+      try { m.run(m.url, ok, fail, data, m); } catch (e) { fail(e.message); }
     }
     attempt(0);
   }
 
+  // ligação perdida depois de já estar a dar
+  function lost(ch, my, why) {
+    if (my !== session) return;
+    stopWatch();
+    if (retries++ < 3) {
+      toast('Ligação perdida, a religar…', 2000, 'refresh');
+      beginLoading(ch);
+      setTimeout(function () { if (my === session) start(ch); }, 600 + retries * 700);
+    } else {
+      teardown();
+      giveUp(ch, 'O canal parou de responder', why || '');
+    }
+  }
+
+  // ---------- vigia de reprodução ----------
+  // Imagem parada (currentTime não avança): mostra o spinner, tenta saltar buracos no buffer e,
+  // ao fim de STALL_MS, volta a ligar.
+  function watch(ch, my) {
+    stopWatch();
+    if (!vid || vid.style.display === 'none') return;   // AVPlay tem os seus próprios eventos
+    var lastT = -1, stuckSince = 0, shown = false;
+    watchTimer = setInterval(function () {
+      if (my !== session) { stopWatch(); return; }
+      if (document.hidden || vid.paused) { stuckSince = 0; return; }
+      var t = vid.currentTime;
+      if (t !== lastT) {
+        lastT = t; stuckSince = 0;
+        if (shown) { shown = false; show('spinner', false); }
+        return;
+      }
+      var now = Date.now();
+      if (!stuckSince) { stuckSince = now; return; }
+      var dt = now - stuckSince;
+      if (dt > 1500 && !shown) { shown = true; show('spinner', true); }
+      if (dt > 2000) {
+        // buraco no buffer: há dados mais à frente → salta para lá
+        var b = vid.buffered;
+        for (var i = 0; i < b.length; i++) {
+          if (b.start(i) > t + 0.1 && b.end(i) - b.start(i) > 0.5) { try { vid.currentTime = b.start(i) + 0.1; } catch (e) {} return; }
+          if (b.start(i) <= t && b.end(i) - t > 3) { try { vid.currentTime = b.end(i) - 1.5; } catch (e) {} return; }
+        }
+      }
+      if (dt > STALL_MS) { shown = false; show('spinner', false); lost(ch, my, 'imagem parada'); }
+    }, 1000);
+  }
+  function stopWatch() { clearInterval(watchTimer); watchTimer = null; }
+
   function useVideo() { $('av').style.display = 'none'; vid.style.display = 'block'; }
 
-  function runMpegts(url, ok, fail) {
+  function runMpegts(url, ok, fail, data, m) {
     useVideo();
-    mp = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: url }, {
-      enableWorker: false, enableStashBuffer: true, stashInitialSize: 384 * 1024,
-      liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 6, liveBufferLatencyMinRemain: 1.5,
-      lazyLoad: false, autoCleanupSourceBuffer: true
+    var src = { type: 'mpegts', isLive: true, url: url };
+    if (m.noAudio) src.hasAudio = false;
+    mp = mpegts.createPlayer(src, {
+      enableWorker: true,                       // remux fora da thread da interface (FHD em CPUs de TV)
+      enableStashBuffer: true, stashInitialSize: 128 * 1024,
+      lazyLoad: false, deferLoadAfterSourceOpen: false,
+      // buffer para trás curto: os canais FHD (8–15 Mb/s) enchiam o SourceBuffer da TV (QuotaExceeded)
+      autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 15,
+      // latência: acelera ligeiramente em vez de saltar (sem cortes de imagem); salta só se ficar muito atrás
+      liveSync: true, liveSyncMaxLatency: 5, liveSyncTargetLatency: 3, liveSyncPlaybackRate: 1.1,
+      liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 14, liveBufferLatencyMinRemain: 3
     });
-    mp.on(mpegts.Events.ERROR, function (type, detail) { fail(String(detail || type)); });
+    mp.on(mpegts.Events.MEDIA_INFO, function (mi) {
+      if (!mi) return;
+      var v = mi.videoCodec, a = mi.audioCodec;
+      mediaDesc = [mi.width && mi.height ? mi.width + '×' + mi.height : '', v, a].filter(Boolean).join(' · ');
+      // só se confia no isTypeSupported para os codecs "difíceis" (HEVC, AC-3/E-AC-3, Opus, FLAC);
+      // os restantes (H.264, AAC, MP2/MP3) deixam-se falhar pelo caminho normal
+      if (v && /^(hvc1|hev1)/i.test(v) && !mseOK('video/mp4; codecs="' + v + '"')) { fail('vídeo ' + v + ' não suportado', { skipMse: true }); return; }
+      if (a && /^(ac-3|ec-3|opus|flac)/i.test(a) && mi.hasAudio !== false && !m.noAudio && !mseOK('audio/mp4; codecs="' + a + '"')) {
+        fail('áudio ' + a + ' não suportado', { skipMse: true, noAudio: true, audio: a });
+      }
+    });
+    mp.on(mpegts.Events.STATISTICS_INFO, function (s) { if (s && (s.speed > 0 || s.decodedFrames > 0)) data(); });
+    mp.on(mpegts.Events.ERROR, function (type, detail, info) {
+      var msg = String(detail || type) + (info && info.msg ? ' (' + info.msg + ')' : '');
+      fail(msg, /MSE|Format|Codec|Unsupported/i.test(msg) ? { skipMse: true } : null);
+    });
     mp.attachMediaElement(vid);
     vid.onplaying = ok;
     mp.load();
     var p = mp.play(); if (p && p.catch) p.catch(function () {});
   }
 
-  function runHls(url, ok, fail) {
+  function runHls(url, ok, fail, data) {
     useVideo();
-    hls = new Hls({ maxBufferLength: 20, liveSyncDurationCount: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2 });
-    hls.on(Hls.Events.ERROR, function (ev, data) {
-      if (!data.fatal) return;
-      if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); return; } catch (e) {} }
-      fail(data.details);
+    hls = new Hls({
+      enableWorker: true, lowLatencyMode: false,
+      maxBufferLength: 12, maxMaxBufferLength: 30, backBufferLength: 20, maxBufferSize: 30 * 1000 * 1000,
+      liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 7, maxLiveSyncPlaybackRate: 1.1,
+      abrEwmaDefaultEstimate: 8000000,          // começa numa qualidade alta em vez da mais baixa
+      capLevelToPlayerSize: false, startFragPrefetch: true,
+      manifestLoadingTimeOut: 8000, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 3,
+      fragLoadingTimeOut: 15000, fragLoadingMaxRetry: 4, nudgeMaxRetry: 6
     });
-    hls.on(Hls.Events.MANIFEST_PARSED, function () { var p = vid.play(); if (p && p.catch) p.catch(function () {}); });
+    var recovered = 0;
+    hls.on(Hls.Events.ERROR, function (ev, d) {
+      if (!d.fatal) return;
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 2) { try { hls.recoverMediaError(); return; } catch (e) {} }
+      if (d.type === Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 2 && d.details !== 'manifestLoadError') { try { hls.startLoad(); return; } catch (e) {} }
+      var why = d.details + (d.response && d.response.code ? ' HTTP ' + d.response.code : '');
+      fail(why, /incompatible|codec|bufferAddCodec/i.test(d.details || '') ? { skipMse: true } : null);
+    });
+    hls.on(Hls.Events.MANIFEST_PARSED, function (ev, d) {
+      var lv = (d && d.levels) || [];
+      if (lv.length > 1) {
+        // melhor qualidade que a TV consegue descodificar; o ABR desce se a rede não aguentar
+        var best = 0;
+        for (var i = 0; i < lv.length; i++) if ((lv[i].bitrate || 0) > (lv[best].bitrate || 0)) best = i;
+        hls.startLevel = best;
+      }
+      var p = vid.play(); if (p && p.catch) p.catch(function () {});
+    });
+    hls.on(Hls.Events.FRAG_LOADED, function (ev, d) {
+      data();
+      if (!mediaDesc && hls) {
+        var l = hls.levels && hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : 0];
+        if (l) mediaDesc = [l.width ? l.width + '×' + l.height : '', l.videoCodec, l.audioCodec].filter(Boolean).join(' · ');
+      }
+    });
     vid.onplaying = ok;
     hls.loadSource(url);
     hls.attachMedia(vid);
   }
 
-  function runNative(url, ok, fail) {
+  // <video> nativo: no Tizen usa o leitor de hardware da TV (HEVC, AC-3…), o mesmo das outras apps
+  function runNative(url, ok, fail, data) {
     useVideo();
     vid.onplaying = ok;
+    vid.onprogress = data;
+    vid.onloadedmetadata = function () {
+      data();
+      if (vid.videoWidth) mediaDesc = vid.videoWidth + '×' + vid.videoHeight + ' (nativo)';
+    };
     vid.onerror = function () { fail('video ' + (vid.error ? vid.error.code : '')); };
     vid.src = url;
     var p = vid.play(); if (p && p.catch) p.catch(function () {});
   }
 
-  function runAV(url, ok, fail) {
+  function runAV(url, ok, fail, data) {
     vid.style.display = 'none'; $('av').style.display = 'block';
     webapis.avplay.open(url);
     webapis.avplay.setDisplayRect(0, 0, 1920, 1080);
     webapis.avplay.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');
+    try { webapis.avplay.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', 3); } catch (e) {}
+    try { webapis.avplay.setStreamingProperty('ADAPTIVE_INFO', 'STARTBITRATE=HIGHEST'); } catch (e) {}
     webapis.avplay.setListener({
       onbufferingstart: function () { show('spinner', true); },
+      onbufferingprogress: function () { data(); },
       onbufferingcomplete: function () { show('spinner', false); },
       onerror: function (e) { fail(String(e)); },
       onstreamcompleted: function () { fail('fim'); }
@@ -1304,7 +1549,8 @@
       switch (k) {
         case K.LEFT: showZap(-1); break;
         case K.RIGHT: showZap(1); break;
-        case K.ENTER: case K.INFO: case K.I: showZap(); break;
+        case K.ENTER: if (loadState && loadState.slow) { retryCurrent(); break; } showZap(); break;
+        case K.INFO: case K.I: showZap(); break;
         case K.UP: openHome('guide'); break;
         case K.DOWN: openList(); break;
         case K.CH_UP: case K.PAGE_UP: zap(1); break;
@@ -1337,7 +1583,7 @@
         case K.RIGHT: showZap(1); break;
         case K.ENTER: {
           var ch = playList[zapSel];
-          if (ch && cur && ch._id === cur._id) { if (lastError) { lastError = ''; retries = 0; start(cur); renderZap(); } else closeOverlays(); }
+          if (ch && cur && ch._id === cur._id) { if (lastError || (loadState && loadState.slow)) { retryCurrent(); renderZap(); } else closeOverlays(); }
           else { playChannel(ch); renderZap(); }
           break;
         }
@@ -1417,5 +1663,10 @@
     updateClock();
     cfg = load(STORE, null);
     if (cfg && cfg.server) loadData(); else showLogin();
+    // app em segundo plano: larga o stream (liberta a ligação no servidor); ao voltar, religa
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { if (cur) stopAll(); }
+      else if (cur && !lastError) { retries = 0; start(cur); }
+    });
   });
 })();

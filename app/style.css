@@ -149,7 +149,15 @@ ul { list-style: none; margin: 0; padding: 0; }
 .sp-bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--acc); animation: indet 1.2s var(--ease-in-out) infinite; }
 @keyframes indet { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(250%, 0, 0); } }
 
-#spinner { position: absolute; left: 50%; top: 50%; margin: -48px 0 0 -48px; z-index: 5; }
+#spinner { position: absolute; left: 0; right: 0; top: 50%; margin-top: -48px; z-index: 5; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.sp-msg { margin-top: 36px; max-width: 1200px; padding: 22px 40px; border-radius: 20px; background: #0b0d12e6; border: 2px solid var(--line);
+  text-align: center; font-size: 28px; line-height: 1.35; }
+.sp-msg .t { display: flex; align-items: center; justify-content: center; gap: 16px; font-weight: 500; }
+.sp-msg .d { color: var(--tx2); font-size: 24px; margin-top: 8px; }
+.sp-msg .k { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--tx2); font-size: 24px; margin-top: 16px; }
+.sp-msg .k .key:not(:first-child) { margin-left: 18px; }
+.sp-msg.warn { border-color: #ffc23d66; }
+.sp-msg.warn .t svg { width: 34px; height: 34px; flex: none; color: var(--fav); }
 .ring { width: 96px; height: 96px; border-radius: 50%; border: 8px solid #ffffff33; border-top-color: #fff; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
