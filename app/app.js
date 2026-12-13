@@ -15,7 +15,7 @@
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '2.2.1';
+  var VERSION = '2.2.2';
   var LIST_ROWS = 7, CAT_ROWS = 11, GUIDE_ROWS = 6;
   var ZAP_MS = 8000;
   var MPA_MS = 5000;                   // som MPEG (MP2): se a imagem não arranca em 5 s, a TV não o descodifica
@@ -891,6 +891,17 @@
 
   // ---------- definições ----------
   var logoutArmed = 0;
+  function envInfo() {
+    var a = [];
+    a.push('webapis ' + (typeof webapis !== 'undefined' ? (webapis.avplay ? 'avplay' : 'sem avplay') : 'não'));
+    a.push('tizen ' + (typeof tizen !== 'undefined' ? 'sim' : 'não'));
+    a.push('MSE ' + (window.MediaSource ? 'sim' : 'não'));
+    try { a.push('mpeg ' + (MediaSource.isTypeSupported('audio/mpeg') ? 'sim' : 'não')); } catch (e) {}
+    var m = /Chrome\/(\d+)/.exec(navigator.userAgent), t = /Tizen ?([\d.]+)/.exec(navigator.userAgent);
+    if (t) a.push('Tizen ' + t[1]);
+    if (m) a.push('Chrome ' + m[1]);
+    return a.join(' · ');
+  }
   var ENGINES = { auto: 'Automático', native: 'Nativo', mpegts: 'mpegts.js', hls: 'hls.js' };
   function settingsItems() {
     return [
@@ -918,6 +929,7 @@
       '<dt>Canais</dt><dd>' + allStreams.length + ' em ' + realCats.length + ' temáticas</dd>' +
       '<dt>Leitor</dt><dd>' + esc((cur && chanMethod[cur._id]) || lastMethod || '—') + ' · proxy ' + (proxyOK ? 'ativo' : 'inativo') + '</dd>' +
       (mediaDesc ? '<dt>Formato</dt><dd>' + esc(mediaDesc) + '</dd>' : '') +
+      '<dt>Ambiente</dt><dd style="white-space:normal;font-size:22px;color:var(--tx2)">' + esc(envInfo()) + '</dd>' +
       (lastErrDetail ? '<dt>Último erro</dt><dd style="white-space:normal;font-size:22px;color:var(--tx2)">' + esc(lastErrDetail) + '</dd>' : '') +
       '<dt>Versão</dt><dd>' + VERSION + '</dd></dl>';
   }
@@ -1067,6 +1079,18 @@
   }
 
   function stopAll() { session++; clearTimeout(startTimer); stopWatch(); endLoading(); if (vid) teardown(); }
+
+  // estado do <video> quando uma tentativa falha: distingue "nada no buffer" (frames descartados)
+  // de "buffer cheio mas 0 frames" (o descodificador da TV recusa o vídeo)
+  function snap() {
+    try {
+      var b = vid.buffered, buf = 0, q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null;
+      for (var i = 0; i < b.length; i++) buf += b.end(i) - b.start(i);
+      return ' [rs' + vid.readyState + ' buf ' + buf.toFixed(1) + 's' +
+        (q ? ' frames ' + q.totalVideoFrames + '/' + q.droppedVideoFrames : (vid.webkitDecodedFrameCount != null ? ' frames ' + vid.webkitDecodedFrameCount : '')) +
+        (vid.error ? ' err' + vid.error.code : '') + ']';
+    } catch (e) { return ''; }
+  }
 
   function mseOK(type) {
     try { return !(window.MediaSource && MediaSource.isTypeSupported) || MediaSource.isTypeSupported(type); } catch (e) { return true; }
@@ -1237,7 +1261,7 @@
         if (done) { lost(ch, my, why); return; }
         done = true;
         clearTimeout(attemptTimer);
-        errors.push(m.name + (why ? ': ' + why : ''));
+        errors.push(m.name + (why ? ': ' + why : '') + (m.run !== runAV ? snap() : ''));
         opts = opts || {};
         var fam = m.name.split('-')[0];
         for (var i = list.length - 1; i > n; i--) {
@@ -1322,7 +1346,8 @@
     mp.on(mpegts.Events.MEDIA_INFO, function (mi) {
       if (!mi) return;
       var v = mi.videoCodec, a = mi.audioCodec;
-      mediaDesc = [mi.width && mi.height ? mi.width + '×' + mi.height : '', v, a].filter(Boolean).join(' · ');
+      mediaDesc = [mi.width && mi.height ? mi.width + '×' + mi.height + (mi.interlaced ? 'i' : 'p') + (mi.fps ? Math.round(mi.fps) : '') : '',
+        v + (v && !mseOK('video/mp4; codecs="' + v + '"') ? ' (MSE diz não)' : ''), a].filter(Boolean).join(' · ');
       // só se confia no isTypeSupported para os codecs "difíceis" (HEVC, AC-3/E-AC-3, Opus, FLAC);
       // os restantes (H.264, AAC, MP2/MP3) deixam-se falhar pelo caminho normal
       if (v && /^(hvc1|hev1)/i.test(v) && !mseOK('video/mp4; codecs="' + v + '"')) { fail('vídeo ' + v + ' não suportado', { skipMse: true }); return; }

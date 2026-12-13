@@ -45,8 +45,14 @@ dados, a imagem fica à espera do som e nunca arranca. Agora:
 - em último caso reproduz **sem som** (com aviso) em vez de ficar sem imagem;
 - o que funcionou fica memorizado para esse canal: da segunda vez abre em ~1 s.
 
-`lib/mpegts.js` tem duas opções acrescentadas (procurar `dropAudio` e `mp3InMp4`): ignorar a faixa de
-som do TS e meter o som MPEG em MP4.
+`lib/mpegts.js` tem alterações locais (procurar `dropAudio`, `mp3InMp4`, `_isISlice`, `frame_mbs_only`):
+ignorar a faixa de som do TS, meter o som MPEG em MP4, tratar I-frames sem IDR (GOP aberto, típico de DVB)
+como pontos de entrada quando o TS não traz `random_access_indicator`, e indicar se o vídeo é entrelaçado.
+
+**Diagnóstico** (Definições › Conta): o formato mostra `1920×1080i25`/`p50` e os codecs; cada tentativa
+falhada no "Último erro" traz `[rs… buf …s frames …]` (estado do `<video>`): buffer vazio = frames
+descartados; buffer com dados e 0 frames = o descodificador da TV recusa o vídeo. "Ambiente" mostra se há
+`webapis`/AVPlay, a versão do Tizen e do Chrome.
 
 ### v2.2: canais que ficam a carregar, latência e FHD
 - **Nunca fica em loading eterno**: ao fim de 4 s aparece o estado ("A ligar…", tentativa e método);
