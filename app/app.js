@@ -897,6 +897,7 @@
     a.push('tizen ' + (typeof tizen !== 'undefined' ? 'sim' : 'não'));
     a.push('MSE ' + (window.MediaSource ? 'sim' : 'não'));
     try { a.push('mpeg ' + (MediaSource.isTypeSupported('audio/mpeg') ? 'sim' : 'não')); } catch (e) {}
+    a.push('som MP2 por software ' + (typeof SwAudio !== 'undefined' && SwAudio.supported() ? 'sim' : 'não'));
     var m = /Chrome\/(\d+)/.exec(navigator.userAgent), t = /Tizen ?([\d.]+)/.exec(navigator.userAgent);
     if (t) a.push('Tizen ' + t[1]);
     if (m) a.push('Chrome ' + m[1]);
@@ -1067,9 +1068,12 @@
   var retries = 0, lastErrDetail = '', loadState = null, loadTicker = null, watchTimer = null, startTimer = null, lastPlayAt = 0;
   var mediaDesc = '';           // ex.: "1920×1080 · avc1.640028 · ac-3"
 
-  var mpaTimer = null;
+  var mpaTimer = null, sw = null;
+  // esta TV já mostrou que não descodifica som MPEG no MSE: nos canais seguintes não se espera os 5 s
+  var mpaBroken = !!load(STORE + '_mpaBroken', false);
   function teardown() {
     clearTimeout(attemptTimer); clearTimeout(mpaTimer);
+    if (sw) { sw.destroy(); sw = null; }
     if (mp) { try { mp.pause(); mp.unload(); mp.detachMediaElement(); mp.destroy(); } catch (e) {} mp = null; }
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     if (hasAV) { try { webapis.avplay.stop(); webapis.avplay.close(); } catch (e) {} }
@@ -1120,7 +1124,7 @@
       return list;
     }
     var pref = chanMethod[ch._id] || lastMethod;
-    var vm = /^(.*)-(sem-som|som-mp4)$/.exec(pref || '');
+    var vm = /^(.*)-(sem-som|som-mp4|som-sw)$/.exec(pref || '');
     if (vm && chanMethod[ch._id] === pref) {
       // este canal só funcionou com uma variante: vai direto a ela
       for (var j = 0; j < list.length; j++) if (list[j].name === vm[1]) { list.unshift(variant(list[j], vm[2])); return list; }
@@ -1131,11 +1135,13 @@
   }
 
   // variantes do mpegts.js para canais com som que o browser da TV não descodifica
+  // som-sw: vídeo no MSE e som MP2 descodificado em JavaScript (swaudio.js)
   function variant(m, kind) {
-    var base = m.name.replace(/-(sem-som|som-mp4)$/, '');
+    var base = m.name.replace(/-(sem-som|som-mp4|som-sw)$/, '');
     return { name: base + '-' + kind, run: m.run, url: m.url, mse: false,
-      noAudio: kind === 'sem-som', mp4Audio: kind === 'som-mp4' };
+      noAudio: kind === 'sem-som', mp4Audio: kind === 'som-mp4', swAudio: kind === 'som-sw' };
   }
+  function isVariant(x) { return x.noAudio || x.mp4Audio || x.swAudio; }
 
   function rememberMethod(ch, name) {
     if (lastMethod !== name) { lastMethod = name; store(STORE + '_method', name); }
@@ -1265,9 +1271,17 @@
         opts = opts || {};
         var fam = m.name.split('-')[0];
         for (var i = list.length - 1; i > n; i--) {
-          if ((opts.skipMse && list[i].mse) || (opts.skipFamily && list[i].name.split('-')[0] === fam && !list[i].noAudio && !list[i].mp4Audio)) list.splice(i, 1);
+          if ((opts.skipMse && list[i].mse) || (opts.skipFamily && list[i].name.split('-')[0] === fam && !isVariant(list[i]))) list.splice(i, 1);
         }
-        if (opts.mpa && !m.mp4Audio && !m.noAudio) list.splice(n + 1, 0, variant(m, 'som-mp4'));
+        if (opts.mpa && !isVariant(m)) {
+          // som MPEG que o MSE não descodifica: 1.º por software (Web Audio), 2.º dentro de MP4
+          var vs = [];
+          if (typeof SwAudio !== 'undefined' && SwAudio.supported() && m.run === runMpegts) vs.push(variant(m, 'som-sw'));
+          if (opts.mpa === 'mp4') vs.push(variant(m, 'som-mp4'));
+          list.splice.apply(list, [n + 1, 0].concat(vs));
+        }
+        // o som por software falhou: tenta ainda o mesmo método com o som MPEG dentro de MP4
+        if (opts.swFail && mseOK('audio/mp4; codecs="mp3"') && !list.some(function (x) { return x.mp4Audio; })) list.splice(n + 1, 0, variant(m, 'som-mp4'));
         if (opts.noAudio && !m.noAudio && !list.some(function (x) { return x.noAudio; })) { var v = variant(m, 'sem-som'); v.audio = opts.audio; list.push(v); }
         if (loadState) loadState.total = list.length;
         attempt(n + 1);
@@ -1330,17 +1344,30 @@
   function runMpegts(url, ok, fail, data, m) {
     useVideo();
     var src = { type: 'mpegts', isLive: true, url: url };
-    if (m.noAudio) src.hasAudio = false;
+    if (m.noAudio || m.swAudio) src.hasAudio = false;
+    if (m.swAudio) {
+      // o mpegts.js (dropAudio) passa os PES de som MP2 ao SwAudio; o vídeo segue sozinho para o MSE
+      sw = SwAudio.Player(vid, {
+        onReady: function (i) { mediaDesc = (mediaDesc ? mediaDesc + ' · ' : '') + 'mp2 ' + i.sampleRate + ' Hz por software'; },
+        onError: function (why) {
+          sw = null;
+          // a imagem já está a dar: fica sem som em vez de religar em ciclo
+          if (vid.currentTime > 0 && !vid.paused) { toast('Som não suportado pela TV (' + why + ') — sem som', 5000, 'warn'); return; }
+          fail('som por software: ' + why, { swFail: true });
+        }
+      });
+    }
     mp = mpegts.createPlayer(src, {
       enableWorker: true,                       // remux fora da thread da interface (FHD em CPUs de TV)
-      dropAudio: !!m.noAudio,
-      mp3InMp4: !!m.mp4Audio,                   // (idem) som MPEG dentro de MP4 em vez de SourceBuffer audio/mpeg                   // (opção acrescentada ao lib/mpegts.js) ignora a faixa de som do TS
+      dropAudio: !!(m.noAudio || m.swAudio),    // (opção acrescentada ao lib/mpegts.js) ignora a faixa de som do TS
+      mp3InMp4: !!m.mp4Audio,                   // (idem) som MPEG dentro de MP4 em vez de SourceBuffer audio/mpeg
       enableStashBuffer: true, stashInitialSize: 128 * 1024,
       lazyLoad: false, deferLoadAfterSourceOpen: false,
       // buffer para trás curto: os canais FHD (8–15 Mb/s) enchiam o SourceBuffer da TV (QuotaExceeded)
       autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 15,
       // latência: acelera ligeiramente em vez de saltar (sem cortes de imagem); salta só se ficar muito atrás
-      liveSync: true, liveSyncMaxLatency: 5, liveSyncTargetLatency: 3, liveSyncPlaybackRate: 1.1,
+      // com som por software a velocidade fica sempre 1× (o som segue o relógio do vídeo sem esticar)
+      liveSync: !m.swAudio, liveSyncMaxLatency: 5, liveSyncTargetLatency: 3, liveSyncPlaybackRate: 1.1,
       liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 14, liveBufferLatencyMinRemain: 3
     });
     mp.on(mpegts.Events.MEDIA_INFO, function (mi) {
@@ -1358,13 +1385,15 @@
       // Som MPEG (MP1/MP2/MP3, típico dos canais DVB "Full HD"): o mpegts.js entrega-o num SourceBuffer
       // audio/mpeg que muitas TVs Samsung aceitam mas não descodificam (sobretudo MP2) — a imagem fica à
       // espera do som e nunca arranca. Dá-lhe pouco tempo e passa para o leitor nativo da TV.
-      if (a === 'mp3' && !m.noAudio) {
+      if (a === 'mp3' && !m.noAudio && !m.swAudio) {
         if (m.mp4Audio) mediaDesc += ' (som em MP4)';
         var mpaFail = function () {
+          if (!m.mp4Audio && !mpaBroken) { mpaBroken = true; store(STORE + '_mpaBroken', true); }
           fail('áudio MPEG (MP2) não suportado pelo browser' + (m.mp4Audio ? ' (nem em MP4)' : ''),
-            { skipMse: true, noAudio: true, mpa: mseOK('audio/mp4; codecs="mp3"'), audio: 'MPEG (MP2)' });
+            { skipMse: true, noAudio: true, mpa: mseOK('audio/mp4; codecs="mp3"') ? 'mp4' : true, audio: 'MPEG (MP2)' });
         };
-        if (!m.mp4Audio && !mseOK('audio/mpeg')) { mpaFail(); return; }
+        // isTypeSupported('audio/mpeg') diz "sim" mas a TV já falhou antes: passa logo ao som por software
+        if (!m.mp4Audio && (!mseOK('audio/mpeg') || mpaBroken)) { mpaFail(); return; }
         clearTimeout(mpaTimer);
         mpaTimer = setTimeout(function () { if (vid.readyState < 3 || vid.currentTime === 0) mpaFail(); }, MPA_MS);
       }

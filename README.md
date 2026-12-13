@@ -35,6 +35,21 @@ Por isso reproduz com `mpegts.js` (TS) e `hls.js` (HLS) diretamente ou através 
 proxy local (`service/service.js`, porta 8092), e usa o `<video>` nativo como último recurso.
 O método que funcionar fica memorizado **por canal** para o zapping ser mais rápido.
 
+### v2.3: som MP2 por software (resolve os canais "Full HD")
+O diagnóstico mostrou que, dentro do TizenBrew, não há AVPlay (`webapis sem avplay · tizen não`), o browser
+da TV diz que aceita `audio/mpeg` mas não descodifica MP2, e o leitor nativo (`<video src>`) também não abre o TS
+(`MEDIA_ERR_SRC_NOT_SUPPORTED`). Nenhum caminho da TV toca MP2, por isso a app descodifica-o ela própria —
+a mesma abordagem do [rtp2httpd](https://github.com/stackia/rtp2httpd/pull/529):
+- o vídeo continua no MSE (mpegts.js, sem faixa de som); o `lib/mpegts.js` entrega os PES de som MP2 e a relação
+  entre o tempo do TS e o do `<video>` (também a partir do *worker*);
+- `lib/mp2dec.js`: descodificador MPEG-1 Layer II em JavaScript (adaptado do [JSMpeg](https://github.com/phoboslab/jsmpeg),
+  MIT; verificado contra o ffmpeg, amostra a amostra); ~1 % de CPU;
+- `swaudio.js`: toca o som pela Web Audio, agendado pelo relógio do vídeo (tramas coladas sem cortes,
+  cala quando a imagem para, reagenda depois de saltos); a velocidade do vídeo fica sempre 1×;
+- ordem: mpegts.js normal → **mpegts.js + som por software** → som em MP4 → nativo → sem som. Depois da primeira
+  falha a TV fica marcada e os canais MP2 seguintes vão logo para o som por software (~0,3 s).
+"Ambiente" (Definições › Conta) indica `som MP2 por software sim/não` e o formato mostra `mp2 48000 Hz por software`.
+
 ### v2.2.1: canais "Full HD" com som MP2
 Muitos canais FHD (restreams de DVB, ex.: TVI Full HD) têm vídeo H.264 normal mas **som MPEG (MP2)**.
 O mpegts.js entrega esse som num SourceBuffer `audio/mpeg` que a TV aceita mas não descodifica: chegam
