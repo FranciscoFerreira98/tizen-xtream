@@ -15,14 +15,15 @@
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '2.2.0';
+  var VERSION = '2.2.1';
   var LIST_ROWS = 7, CAT_ROWS = 11, GUIDE_ROWS = 6;
   var ZAP_MS = 8000;
+  var MPA_MS = 5000;                   // som MPEG (MP2): se a imagem não arranca em 5 s, a TV não o descodifica
   var NODATA_MS = 9000;                // tentativa sem receber nada → passa ao método seguinte
   var DATA_MS = 14000;                 // já chegam dados: tempo extra para aparecer imagem
   var SLOW_MS = 4000;                  // mostra o estado por baixo do spinner
   var WARN_MS = 12000;                 // aviso "está a demorar"
-  var GIVEUP_MS = 45000;               // desiste e mostra "Sem sinal" (nunca fica em loading eterno)
+  var GIVEUP_MS = 60000;               // desiste e mostra "Sem sinal" (nunca fica em loading eterno)
   var STALL_MS = 12000;                // imagem parada há este tempo → volta a ligar
   var GUIDE_SPAN = 2 * 3600000;        // janela do guia: 2 h
   var GUIDE_W = 1240;                  // largura da linha temporal (px)
@@ -426,6 +427,7 @@
   // explicação curta para a barra quando um canal falha
   function errorHint() {
     var d = lastErrDetail || '';
+    if (/MPEG \(MP2\)/.test(d)) return 'Som MPEG (MP2) que o browser da TV não descodifica, e o leitor nativo também não abriu o canal';
     if (/hvc1|hev1/i.test(d) && /não suportado/.test(d)) return 'Canal em HEVC (H.265) — o leitor nativo da TV também não o abriu';
     if (/HTTP 40[13]|403|401/.test(d)) return 'O servidor recusou a ligação (conta, limite de ligações ou canal bloqueado)';
     if (/HTTP 404|404/.test(d)) return 'O canal não existe no servidor (404)';
@@ -1053,8 +1055,9 @@
   var retries = 0, lastErrDetail = '', loadState = null, loadTicker = null, watchTimer = null, startTimer = null, lastPlayAt = 0;
   var mediaDesc = '';           // ex.: "1920×1080 · avc1.640028 · ac-3"
 
+  var mpaTimer = null;
   function teardown() {
-    clearTimeout(attemptTimer);
+    clearTimeout(attemptTimer); clearTimeout(mpaTimer);
     if (mp) { try { mp.pause(); mp.unload(); mp.detachMediaElement(); mp.destroy(); } catch (e) {} mp = null; }
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     if (hasAV) { try { webapis.avplay.stop(); webapis.avplay.close(); } catch (e) {} }
@@ -1093,8 +1096,21 @@
       return list;
     }
     var pref = chanMethod[ch._id] || lastMethod;
+    var vm = /^(.*)-(sem-som|som-mp4)$/.exec(pref || '');
+    if (vm && chanMethod[ch._id] === pref) {
+      // este canal só funcionou com uma variante: vai direto a ela
+      for (var j = 0; j < list.length; j++) if (list[j].name === vm[1]) { list.unshift(variant(list[j], vm[2])); return list; }
+    }
+    if (vm) pref = vm[1];
     for (var i = 0; i < list.length; i++) if (list[i].name === pref) { list.unshift(list.splice(i, 1)[0]); break; }
     return list;
+  }
+
+  // variantes do mpegts.js para canais com som que o browser da TV não descodifica
+  function variant(m, kind) {
+    var base = m.name.replace(/-(sem-som|som-mp4)$/, '');
+    return { name: base + '-' + kind, run: m.run, url: m.url, mse: false,
+      noAudio: kind === 'sem-som', mp4Audio: kind === 'som-mp4' };
   }
 
   function rememberMethod(ch, name) {
@@ -1212,7 +1228,7 @@
         gotData = true;
         if (loadState) loadState.data = true;
         clearTimeout(attemptTimer);
-        attemptTimer = setTimeout(function () { fail('sem imagem'); }, DATA_MS);
+        attemptTimer = setTimeout(function () { fail('sem imagem', { skipFamily: true }); }, DATA_MS);
       }
       // opts.skipMse: o MSE não aceita este conteúdo → saltar os outros métodos MSE
       // opts.noAudio: só o áudio é incompatível → no fim tentar o mesmo método sem som
@@ -1223,12 +1239,12 @@
         clearTimeout(attemptTimer);
         errors.push(m.name + (why ? ': ' + why : ''));
         opts = opts || {};
-        if (opts.skipMse) {
-          for (var i = list.length - 1; i > n; i--) if (list[i].mse) list.splice(i, 1);
+        var fam = m.name.split('-')[0];
+        for (var i = list.length - 1; i > n; i--) {
+          if ((opts.skipMse && list[i].mse) || (opts.skipFamily && list[i].name.split('-')[0] === fam && !list[i].noAudio && !list[i].mp4Audio)) list.splice(i, 1);
         }
-        if (opts.noAudio && !m.noAudio) {
-          list.push({ name: m.name + '-sem-som', run: m.run, url: m.url, mse: false, noAudio: true, audio: opts.audio });
-        }
+        if (opts.mpa && !m.mp4Audio && !m.noAudio) list.splice(n + 1, 0, variant(m, 'som-mp4'));
+        if (opts.noAudio && !m.noAudio && !list.some(function (x) { return x.noAudio; })) { var v = variant(m, 'sem-som'); v.audio = opts.audio; list.push(v); }
         if (loadState) loadState.total = list.length;
         attempt(n + 1);
       }
@@ -1293,6 +1309,8 @@
     if (m.noAudio) src.hasAudio = false;
     mp = mpegts.createPlayer(src, {
       enableWorker: true,                       // remux fora da thread da interface (FHD em CPUs de TV)
+      dropAudio: !!m.noAudio,
+      mp3InMp4: !!m.mp4Audio,                   // (idem) som MPEG dentro de MP4 em vez de SourceBuffer audio/mpeg                   // (opção acrescentada ao lib/mpegts.js) ignora a faixa de som do TS
       enableStashBuffer: true, stashInitialSize: 128 * 1024,
       lazyLoad: false, deferLoadAfterSourceOpen: false,
       // buffer para trás curto: os canais FHD (8–15 Mb/s) enchiam o SourceBuffer da TV (QuotaExceeded)
@@ -1310,6 +1328,20 @@
       if (v && /^(hvc1|hev1)/i.test(v) && !mseOK('video/mp4; codecs="' + v + '"')) { fail('vídeo ' + v + ' não suportado', { skipMse: true }); return; }
       if (a && /^(ac-3|ec-3|opus|flac)/i.test(a) && mi.hasAudio !== false && !m.noAudio && !mseOK('audio/mp4; codecs="' + a + '"')) {
         fail('áudio ' + a + ' não suportado', { skipMse: true, noAudio: true, audio: a });
+        return;
+      }
+      // Som MPEG (MP1/MP2/MP3, típico dos canais DVB "Full HD"): o mpegts.js entrega-o num SourceBuffer
+      // audio/mpeg que muitas TVs Samsung aceitam mas não descodificam (sobretudo MP2) — a imagem fica à
+      // espera do som e nunca arranca. Dá-lhe pouco tempo e passa para o leitor nativo da TV.
+      if (a === 'mp3' && !m.noAudio) {
+        if (m.mp4Audio) mediaDesc += ' (som em MP4)';
+        var mpaFail = function () {
+          fail('áudio MPEG (MP2) não suportado pelo browser' + (m.mp4Audio ? ' (nem em MP4)' : ''),
+            { skipMse: true, noAudio: true, mpa: mseOK('audio/mp4; codecs="mp3"'), audio: 'MPEG (MP2)' });
+        };
+        if (!m.mp4Audio && !mseOK('audio/mpeg')) { mpaFail(); return; }
+        clearTimeout(mpaTimer);
+        mpaTimer = setTimeout(function () { if (vid.readyState < 3 || vid.currentTime === 0) mpaFail(); }, MPA_MS);
       }
     });
     mp.on(mpegts.Events.STATISTICS_INFO, function (s) { if (s && (s.speed > 0 || s.decodedFrames > 0)) data(); });
@@ -1318,7 +1350,7 @@
       fail(msg, /MSE|Format|Codec|Unsupported/i.test(msg) ? { skipMse: true } : null);
     });
     mp.attachMediaElement(vid);
-    vid.onplaying = ok;
+    vid.onplaying = function () { clearTimeout(mpaTimer); ok(); };
     mp.load();
     var p = mp.play(); if (p && p.catch) p.catch(function () {});
   }

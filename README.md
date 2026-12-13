@@ -35,6 +35,19 @@ Por isso reproduz com `mpegts.js` (TS) e `hls.js` (HLS) diretamente ou através 
 proxy local (`service/service.js`, porta 8092), e usa o `<video>` nativo como último recurso.
 O método que funcionar fica memorizado **por canal** para o zapping ser mais rápido.
 
+### v2.2.1: canais "Full HD" com som MP2
+Muitos canais FHD (restreams de DVB, ex.: TVI Full HD) têm vídeo H.264 normal mas **som MPEG (MP2)**.
+O mpegts.js entrega esse som num SourceBuffer `audio/mpeg` que a TV aceita mas não descodifica: chegam
+dados, a imagem fica à espera do som e nunca arranca. Agora:
+- deteta o som MPEG e, se a imagem não arrancar em 5 s, deixa de insistir no mpegts.js/hls.js
+  (antes gastava ~46 s em duas tentativas iguais e desistia antes de chegar ao leitor nativo);
+- tenta o som dentro de MP4 (se a TV disser que o suporta) e o **leitor nativo** da TV;
+- em último caso reproduz **sem som** (com aviso) em vez de ficar sem imagem;
+- o que funcionou fica memorizado para esse canal: da segunda vez abre em ~1 s.
+
+`lib/mpegts.js` tem duas opções acrescentadas (procurar `dropAudio` e `mp3InMp4`): ignorar a faixa de
+som do TS e meter o som MPEG em MP4.
+
 ### v2.2: canais que ficam a carregar, latência e FHD
 - **Nunca fica em loading eterno**: ao fim de 4 s aparece o estado ("A ligar…", tentativa e método);
   aos 12 s um aviso "está a demorar a responder" (**OK** tenta outra vez, **CH ±** muda de canal);
