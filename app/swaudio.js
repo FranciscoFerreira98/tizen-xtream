@@ -179,6 +179,7 @@ var SwAudio = (function () {
     function hook(kind, a, b) {
       if (kind === 'pes') onPes(a, b);
       else if (kind === 'map') onMap(a, b);
+      else if (opts.onInfo) opts.onInfo(kind, a, b);
     }
 
     window.__xtMpa = hook;

@@ -35,6 +35,15 @@ Por isso reproduz com `mpegts.js` (TS) e `hls.js` (HLS) diretamente ou através 
 proxy local (`service/service.js`, porta 8092), e usa o `<video>` nativo como último recurso.
 O método que funcionar fica memorizado **por canal** para o zapping ser mais rápido.
 
+### v2.3.1: vídeo 1080i com campos separados (PAFF)
+Com o som já resolvido, o diagnóstico mostrou que a TV também não recebia nenhum frame do vídeo 1080i
+(`buf 0.0s frames 0/0`, mesmo sem som). Nos canais DVB entrelaçados é comum cada imagem vir em dois
+**campos** separados (PAFF), e o mpegts.js fazia de cada campo uma amostra MP4. A especificação do MP4
+(ISO/IEC 14496-15) pede os dois campos na mesma amostra, e o descodificador de hardware da TV é estrito.
+O `lib/mpegts.js` lê agora o `field_pic_flag`/`bottom_field_flag` de cada slice e junta os pares de campos
+(procurar `xt-fields`); vídeo progressivo e MBAFF ficam iguais. Testado com o ficheiro de conformidade
+JVT `CVPA1_TOSHIBA_B` (PAFF). O "Último erro" mostra agora `v<amostras> k<chaves> campos <pares juntos>`.
+
 ### v2.3: som MP2 por software (resolve os canais "Full HD")
 O diagnóstico mostrou que, dentro do TizenBrew, não há AVPlay (`webapis sem avplay · tizen não`), o browser
 da TV diz que aceita `audio/mpeg` mas não descodifica MP2, e o leitor nativo (`<video src>`) também não abre o TS

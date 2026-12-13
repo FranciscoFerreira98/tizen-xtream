@@ -1069,11 +1069,14 @@
   var mediaDesc = '';           // ex.: "1920×1080 · avc1.640028 · ac-3"
 
   var mpaTimer = null, sw = null;
+  var vinfo = null;             // estatística do vídeo vinda do lib/mpegts.js (amostras, chaves, pares de campos)
+  function infoHook(k, a) { if (k === 'vinfo') vinfo = a; }
   // esta TV já mostrou que não descodifica som MPEG no MSE: nos canais seguintes não se espera os 5 s
   var mpaBroken = !!load(STORE + '_mpaBroken', false);
   function teardown() {
     clearTimeout(attemptTimer); clearTimeout(mpaTimer);
     if (sw) { sw.destroy(); sw = null; }
+    if (window.__xtMpa === infoHook) window.__xtMpa = null;
     if (mp) { try { mp.pause(); mp.unload(); mp.detachMediaElement(); mp.destroy(); } catch (e) {} mp = null; }
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     if (hasAV) { try { webapis.avplay.stop(); webapis.avplay.close(); } catch (e) {} }
@@ -1090,7 +1093,8 @@
     try {
       var b = vid.buffered, buf = 0, q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null;
       for (var i = 0; i < b.length; i++) buf += b.end(i) - b.start(i);
-      return ' [rs' + vid.readyState + ' buf ' + buf.toFixed(1) + 's' +
+      var v = vinfo ? ' · v' + vinfo.n + ' k' + vinfo.k + (vinfo.merged ? ' campos ' + vinfo.merged : '') + (vinfo.lone ? ' soltos ' + vinfo.lone : '') : '';
+      return ' [rs' + vid.readyState + ' buf ' + buf.toFixed(1) + 's' + v +
         (q ? ' frames ' + q.totalVideoFrames + '/' + q.droppedVideoFrames : (vid.webkitDecodedFrameCount != null ? ' frames ' + vid.webkitDecodedFrameCount : '')) +
         (vid.error ? ' err' + vid.error.code : '') + ']';
     } catch (e) { return ''; }
@@ -1344,10 +1348,13 @@
   function runMpegts(url, ok, fail, data, m) {
     useVideo();
     var src = { type: 'mpegts', isLive: true, url: url };
+    vinfo = null;
+    window.__xtMpa = infoHook;
     if (m.noAudio || m.swAudio) src.hasAudio = false;
     if (m.swAudio) {
       // o mpegts.js (dropAudio) passa os PES de som MP2 ao SwAudio; o vídeo segue sozinho para o MSE
       sw = SwAudio.Player(vid, {
+        onInfo: infoHook,
         onReady: function (i) { mediaDesc = (mediaDesc ? mediaDesc + ' · ' : '') + 'mp2 ' + i.sampleRate + ' Hz por software'; },
         onError: function (why) {
           sw = null;
