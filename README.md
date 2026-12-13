@@ -73,7 +73,7 @@ dados, a imagem fica à espera do som e nunca arranca. Agora:
 ignorar a faixa de som do TS, meter o som MPEG em MP4, tratar I-frames sem IDR (GOP aberto, típico de DVB)
 como pontos de entrada quando o TS não traz `random_access_indicator`, e indicar se o vídeo é entrelaçado.
 
-**Diagnóstico** (Definições › Conta): o formato mostra `1920×1080i25`/`p50` e os codecs; cada tentativa
+**Diagnóstico** (Definições › Conta; **▶** seleciona o painel e **▲▼** percorre-o quando o erro não cabe no ecrã, cada tentativa numa linha): o formato mostra `1920×1080i25`/`p50` e os codecs; cada tentativa
 falhada no "Último erro" traz `[rs… buf …s frames …]` (estado do `<video>`): buffer vazio = frames
 descartados; buffer com dados e 0 frames = o descodificador da TV recusa o vídeo. "Ambiente" mostra se há
 `webapis`/AVPlay, a versão do Tizen e do Chrome.

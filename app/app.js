@@ -15,7 +15,7 @@
 
   var PROXY = 'http://127.0.0.1:8092/';
   var STORE = 'xtream_cfg_v1';
-  var VERSION = '2.2.2';
+  var VERSION = '2.3.2';
   var LIST_ROWS = 7, CAT_ROWS = 11, GUIDE_ROWS = 6;
   var ZAP_MS = 8000;
   var MPA_MS = 5000;                   // som MPEG (MP2): se a imagem não arranca em 5 s, a TV não o descodifica
@@ -922,7 +922,10 @@
     }).join('');
     var u = userInfo || {}, exp = u.exp_date ? new Date(+u.exp_date * 1000) : null, host = '';
     try { host = cfg.server.replace(/^https?:\/\//, ''); } catch (e) {}
-    $('account').innerHTML = '<h3>' + icon('user') + 'Conta</h3><dl>' +
+    var ac = $('account');
+    ac.className = 'acct' + (home.focus === 'acct' ? ' sel' : '');
+    ac.innerHTML = '<h3>' + icon('user') + 'Conta' +
+      '<span class="acct-hint">' + (home.focus === 'acct' ? '<span class="key">▲▼</span> percorrer <span class="key">◀</span> voltar' : '<span class="key">▶</span> ler tudo') + '</span></h3><dl>' +
       '<dt>Utilizador</dt><dd>' + esc(cfg.user) + '</dd>' +
       '<dt>Servidor</dt><dd>' + esc(host) + '</dd>' +
       (exp ? '<dt>Válida até</dt><dd>' + exp.getDate() + ' ' + MESES[exp.getMonth()] + ' ' + exp.getFullYear() + '</dd>' : '') +
@@ -931,8 +934,11 @@
       '<dt>Leitor</dt><dd>' + esc((cur && chanMethod[cur._id]) || lastMethod || '—') + ' · proxy ' + (proxyOK ? 'ativo' : 'inativo') + '</dd>' +
       (mediaDesc ? '<dt>Formato</dt><dd>' + esc(mediaDesc) + '</dd>' : '') +
       '<dt>Ambiente</dt><dd style="white-space:normal;font-size:22px;color:var(--tx2)">' + esc(envInfo()) + '</dd>' +
-      (lastErrDetail ? '<dt>Último erro</dt><dd style="white-space:normal;font-size:22px;color:var(--tx2)">' + esc(lastErrDetail) + '</dd>' : '') +
+      (lastErrDetail ? '<dt>Último erro</dt><dd style="white-space:normal;font-size:22px;color:var(--tx2)">' +
+        esc(lastErrDetail).split(/ · (?=[a-z0-9-]+: )/).join('<br>') + '</dd>' : '') +
       '<dt>Versão</dt><dd>' + VERSION + '</dd></dl>';
+    ac.scrollTop = home.acctScroll || 0;
+    home.acctScroll = ac.scrollTop;   // fica no limite se o texto encolheu
   }
   function runSetting(id) {
     if (id === 'format') {
@@ -987,11 +993,23 @@
     }
     if (f === 'kb') { kbKey(k); return; }
     if (f === 'guide') { guideKey(k); return; }
+    // painel da conta / diagnóstico: o texto do erro pode ser maior que o ecrã → percorre com ▲▼
+    if (f === 'acct') {
+      var ac = $('account'), step = 240;
+      if (k === K.UP || k === K.DOWN) {
+        home.acctScroll = Math.max(0, Math.min(ac.scrollHeight - ac.clientHeight, (home.acctScroll || 0) + (k === K.UP ? -step : step)));
+        ac.scrollTop = home.acctScroll;
+        return;
+      }
+      if (k === K.LEFT || isBack(k)) { home.focus = 'settings'; home.acctScroll = 0; renderHome(); }
+      return;
+    }
     if (f === 'settings') {
       var n = settingsItems().length;
       if (k === K.UP) home.setSel = Math.max(0, home.setSel - 1);
       else if (k === K.DOWN) home.setSel = Math.min(n - 1, home.setSel + 1);
       else if (k === K.ENTER) { runSetting(settingsItems()[home.setSel].id); return; }
+      else if (k === K.RIGHT) { home.focus = 'acct'; home.acctScroll = 0; }
       else if (k === K.LEFT || isBack(k)) home.focus = 'nav';
       else return;
       renderHome();

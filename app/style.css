@@ -368,7 +368,11 @@ ul { list-style: none; margin: 0; padding: 0; }
 .set-item.sel { background: #fff; color: #111; }
 .set-item.sel svg, .set-item.sel .d, .set-item.sel .v { color: #3b4250; }
 .set-item.sel.danger .l { color: #c62828; }
-.acct { flex: 1; background: var(--s1); border-radius: 20px; padding: 40px 44px; align-self: flex-start; }
+.acct { flex: 1; min-width: 0; background: var(--s1); border-radius: 20px; padding: 40px 44px; align-self: flex-start;
+  max-height: 860px; overflow: hidden; box-sizing: border-box; }
+.acct.sel { box-shadow: 0 0 0 4px #fff; }
+.acct-hint { margin-left: auto; font-size: 22px; font-weight: 500; color: var(--tx3); display: flex; align-items: center; gap: 8px; }
+.acct-hint .key { font-size: 20px; }
 .acct h3 { margin: 0 0 28px; font-size: 30px; font-weight: 700; display: flex; align-items: center; gap: 16px; }
 .acct h3 svg { width: 40px; height: 40px; color: var(--acc2); }
 .acct dl { margin: 0; }
